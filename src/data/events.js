@@ -32,7 +32,7 @@ var XY = (globalThis.XY = globalThis.XY || {});
   });
 
   def('ev_guanyin', {
-    title: '观音点化', art: 'tangseng',
+    title: '观音点化', art: 'guanyin',
     text: '菩萨现于云间：“取经人，可愿以一心为众，弃一己之利？”',
     choices: [
       { label: '愿', hint: '最大生命 +6，每场战斗后多回 2 血', effects: [{ maxhp: 6 }, { healfight: 2 }] },

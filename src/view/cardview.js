@@ -7,25 +7,25 @@ var XY = (globalThis.XY = globalThis.XY || {});
   var V = (XY.cardview = {});
 
   V.COLOR = {
-    attack: { top: '#63302a', bot: '#2a1310', border: '#d9663f', glow: 'rgba(217,102,63,0.45)', art: '#ffb59a' },
-    skill: { top: '#24455f', bot: '#0f1e2b', border: '#4f9fd0', glow: 'rgba(79,159,208,0.45)', art: '#a8d8f0' },
-    power: { top: '#422f63', bot: '#1c1430', border: '#b98ae0', glow: 'rgba(185,138,224,0.45)', art: '#d9c0f0' },
-    curse: { top: '#2a1f30', bot: '#120d16', border: '#6a4f7a', glow: 'rgba(106,79,122,0.45)', art: '#9a7fae' }
+    attack: { top: '#4a201b', bot: '#1b0b09', border: '#d97646', glow: 'rgba(225,112,62,0.50)', art: '#ffb59a', seal: '#b83c28', sealChar: '攻' },
+    skill: { top: '#1d364a', bot: '#0c1620', border: '#5ba4cc', glow: 'rgba(91,164,204,0.48)', art: '#a8d8f0', seal: '#2d6d8f', sealChar: '技' },
+    power: { top: '#392352', bot: '#160d24', border: '#c9934a', glow: 'rgba(218,165,86,0.52)', art: '#ffe2a0', seal: '#7a44a8', sealChar: '神' },
+    curse: { top: '#241a2b', bot: '#0e0a12', border: '#7a5990', glow: 'rgba(122,89,144,0.45)', art: '#a88abf', seal: '#4b2d5e', sealChar: '魔' }
   };
   V.RARITY = {
-    basic: 'rgba(180,180,180,0.45)', common: '#9c9c9c', uncommon: '#6fc0e8',
-    rare: '#e8c24a', special: '#c78af0', curse: '#6a4f7a'
+    basic: 'rgba(180,170,155,0.45)', common: '#a8a298', uncommon: '#6fc0e8',
+    rare: '#f2c852', special: '#d590f8', curse: '#7a5990'
   };
 
   /** 卡面内部分区比例，供外部做命中判定 */
   V.metrics = function (w, h) {
     var pad = Math.round(w * 0.055);
-    var artTop = Math.round(h * 0.055);
-    var artH = Math.round(h * 0.355);
+    var artTop = Math.round(h * 0.048);
+    var artH = Math.round(h * 0.415);
     var nameTop = artTop + artH + Math.round(h * 0.012);
-    var nameH = Math.round(h * 0.115);
+    var nameH = Math.round(h * 0.118);
     var descTop = nameTop + nameH + Math.round(h * 0.022);
-    var descBottom = h - Math.round(h * 0.065);
+    var descBottom = h - Math.round(h * 0.070);
     return { pad: pad, artTop: artTop, artH: artH, nameTop: nameTop, nameH: nameH, descTop: descTop, descBottom: descBottom };
   };
 
@@ -70,61 +70,85 @@ var XY = (globalThis.XY = globalThis.XY || {});
     c.fillStyle = g;
     c.fill();
 
-    /* 艺术区 */
+    /* 艺术区（优先渲染真美术厚涂插画，未加载/无头时回退至符箓大字） */
     var ax = M.pad, ay = M.artTop, aw = w - M.pad * 2, ah = M.artH;
+    var artKey = XY.assets && XY.assets.cardArtKey ? XY.assets.cardArtKey(d) : null;
+    var artImg = artKey ? XY.assets.get(artKey) : null;
+    var artR = Math.max(4, Math.round(r * 0.50));
     c.save();
-    D.roundRect(ax, ay, aw, ah, Math.round(r * 0.55));
+    D.roundRect(ax, ay, aw, ah, artR);
     c.clip();
-    var ag = c.createLinearGradient(0, ay, 0, ay + ah);
-    ag.addColorStop(0, 'rgba(255,255,255,0.13)');
-    ag.addColorStop(1, 'rgba(0,0,0,0.18)');
-    c.fillStyle = ag;
-    c.fillRect(ax, ay, aw, ah);
-    /* 斜纹理 */
-    c.globalAlpha = alpha * 0.05;
-    c.strokeStyle = '#ffffff';
-    c.lineWidth = 3;
-    for (var i = -ah; i < aw + ah; i += 22) {
-      c.beginPath();
-      c.moveTo(ax + i, ay);
-      c.lineTo(ax + i - ah, ay + ah);
-      c.stroke();
+    if (artImg && D.imageCover(artImg, ax, ay, aw, ah)) {
+      /* 底部柔暗晕影，使插画自然衔接名称条 */
+      var vg = c.createLinearGradient(0, ay + ah * 0.55, 0, ay + ah);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(8,5,12,0.58)');
+      c.fillStyle = vg;
+      c.fillRect(ax, ay + ah * 0.55, aw, ah * 0.45);
+    } else {
+      var ag = c.createLinearGradient(0, ay, 0, ay + ah);
+      ag.addColorStop(0, 'rgba(255,255,255,0.13)');
+      ag.addColorStop(1, 'rgba(0,0,0,0.22)');
+      c.fillStyle = ag;
+      c.fillRect(ax, ay, aw, ah);
+      c.save();
+      c.shadowColor = col.glow;
+      c.shadowBlur = 14;
+      D.text(d.art || d.name.charAt(0), ax + aw / 2, ay + ah * 0.54, {
+        size: Math.round(ah * 0.78), color: col.art, align: 'center', baseline: 'middle', weight: 'bold', alpha: 0.94
+      });
+      c.restore();
     }
-    c.globalAlpha = alpha;
-    /* 主字 */
-    c.save();
-    c.shadowColor = col.glow;
-    c.shadowBlur = 14;
-    D.text(d.art || d.name.charAt(0), ax + aw / 2, ay + ah * 0.53, {
-      size: Math.round(ah * 0.92), color: col.art, align: 'center', baseline: 'middle', weight: 'bold', alpha: 0.96
-    });
     c.restore();
+    /* 插画框内描金边 */
+    D.roundRect(ax + 0.5, ay + 0.5, aw - 1, ah - 1, artR);
+    c.strokeStyle = 'rgba(245,212,138,0.42)';
+    c.lineWidth = 1.2;
+    c.stroke();
+
+    /* 右上角古风类型印章 */
+    var sealS = Math.max(16, Math.round(w * 0.13));
+    var sealX = ax + aw - sealS - 4, sealY = ay + 4;
+    c.save();
+    D.roundRect(sealX, sealY, sealS, sealS, 4);
+    c.fillStyle = col.seal || 'rgba(180,60,40,0.88)';
+    c.globalAlpha = alpha * 0.90;
+    c.fill();
+    c.strokeStyle = 'rgba(255,232,175,0.75)';
+    c.lineWidth = 1;
+    c.stroke();
+    D.text(col.sealChar || '', sealX + sealS / 2, sealY + sealS / 2 + 0.5, {
+      size: Math.round(sealS * 0.62), color: '#fff3d6', align: 'center', baseline: 'middle', weight: 'bold'
+    });
     c.restore();
 
     /* 名称条 */
     var nh = M.nameH;
-    D.roundRect(M.pad * 0.6, M.nameTop, w - M.pad * 1.2, nh, Math.round(nh * 0.28));
-    c.fillStyle = 'rgba(6,4,10,0.45)';
+    D.roundRect(M.pad * 0.65, M.nameTop, w - M.pad * 1.3, nh, Math.round(nh * 0.24));
+    var ng = c.createLinearGradient(0, M.nameTop, 0, M.nameTop + nh);
+    ng.addColorStop(0, 'rgba(14,10,18,0.86)');
+    ng.addColorStop(1, 'rgba(6,4,10,0.92)');
+    c.fillStyle = ng;
     c.fill();
-    c.strokeStyle = 'rgba(255,255,255,0.10)';
+    c.strokeStyle = 'rgba(232,194,74,0.34)';
     c.lineWidth = 1;
     c.stroke();
     var nm = (card.up ? '★' : '') + d.name;
     D.text(nm, w / 2, M.nameTop + nh / 2 + 1, {
-      size: Math.round(nh * 0.72), color: card.up ? '#ffe08a' : '#f7f1e6',
-      align: 'center', baseline: 'middle', weight: 'bold', maxWidth: w - M.pad * 2.4
+      size: Math.round(nh * 0.68), color: card.up ? '#ffe08a' : '#f7efe0',
+      align: 'center', baseline: 'middle', weight: 'bold', maxWidth: w - M.pad * 2.2
     });
 
     /* 描述 */
     var desc = C.desc(card);
     var availH = M.descBottom - M.descTop;
-    var descSize = Math.round(Math.min(w * 0.115, availH / 3.6));
-    descSize = U.clamp(descSize, 11, 19);
+    var descSize = Math.round(Math.min(w * 0.105, availH / 3.4));
+    descSize = U.clamp(descSize, 11, 18);
     var lineH = Math.round(descSize * 1.34);
     var maxLines = Math.max(1, Math.floor(availH / lineH));
     /* 逐级缩小字号直到放得下 */
     for (var attempt = 0; attempt < 5; attempt++) {
-      var lines = V.wrapLines(desc, w - M.pad * 2, descSize, 'normal');
+      var lines = V.wrapLines(desc, w - M.pad * 2.2, descSize, 'normal');
       if (lines.length <= maxLines) { desc = lines.join('\n'); break; }
       if (descSize <= 11) {
         var cut = lines.slice(0, maxLines);
@@ -136,45 +160,61 @@ var XY = (globalThis.XY = globalThis.XY || {});
       lineH = Math.round(descSize * 1.34);
       maxLines = Math.max(1, Math.floor(availH / lineH));
     }
-    D.wrap(desc, w / 2, M.descTop + descSize * 0.92, w - M.pad * 2, {
-      size: descSize, color: 'rgba(247,241,230,0.90)', align: 'center', lineHeight: lineH
+    D.wrap(desc, w / 2, M.descTop + descSize * 0.92, w - M.pad * 2.2, {
+      size: descSize, color: 'rgba(247,239,224,0.92)', align: 'center', lineHeight: lineH
     });
 
     /* 左下类型 */
-    D.text(C.typeName[d.type] || '', M.pad + 2, h - Math.round(h * 0.028), {
-      size: Math.round(h * 0.048), color: 'rgba(255,255,255,0.30)'
+    D.text(C.typeName[d.type] || '', M.pad + 2, h - Math.round(h * 0.026), {
+      size: Math.round(h * 0.044), color: 'rgba(232,194,74,0.42)'
     });
 
-    /* 费用 */
+    /* 费用（鎏金真气珠） */
     var cost = opt.costOverride !== undefined ? opt.costOverride : d.cost;
     if (opt.showCost !== false && d.type !== 'curse') {
       var cx = Math.round(w * 0.135), cy = Math.round(w * 0.135), cr = Math.round(w * 0.115);
       c.save();
+      c.shadowColor = 'rgba(0,0,0,0.65)';
+      c.shadowBlur = 6;
       var cg = c.createRadialGradient(cx - cr * 0.3, cy - cr * 0.35, cr * 0.15, cx, cy, cr);
-      cg.addColorStop(0, '#fff3c4');
-      cg.addColorStop(1, '#c9a227');
+      cg.addColorStop(0, '#fff7d4');
+      cg.addColorStop(0.65, '#e2b644');
+      cg.addColorStop(1, '#9c6e16');
       c.beginPath(); c.arc(cx, cy, cr, 0, Math.PI * 2);
       c.fillStyle = cg; c.fill();
-      c.strokeStyle = 'rgba(70,45,5,0.75)'; c.lineWidth = Math.max(1.5, w * 0.012); c.stroke();
+      c.shadowBlur = 0;
+      c.strokeStyle = '#fff0bc'; c.lineWidth = Math.max(1.4, w * 0.011); c.stroke();
+      c.beginPath(); c.arc(cx, cy, cr * 0.78, 0, Math.PI * 2);
+      c.strokeStyle = 'rgba(85,50,6,0.40)'; c.lineWidth = 1; c.stroke();
       c.restore();
       D.text(String(cost), cx, cy + 1, {
-        size: Math.round(cr * 1.30), color: '#2a1c08', align: 'center', baseline: 'middle', weight: 'bold'
+        size: Math.round(cr * 1.28), color: '#221304', align: 'center', baseline: 'middle', weight: 'bold'
       });
     }
 
-    /* 稀有度条 */
+    /* 底部稀有度菱晶 */
     if (d.rarity && d.rarity !== 'basic') {
+      var rx2 = w / 2, ry2 = h - Math.round(h * 0.032), ds = Math.max(4, Math.round(h * 0.022));
       c.save();
-      D.roundRect(w / 2 - w * 0.14, h - Math.round(h * 0.028), w * 0.28, Math.max(2, h * 0.012), Math.max(1, h * 0.006));
       c.fillStyle = V.RARITY[d.rarity] || '#888';
+      c.beginPath();
+      c.moveTo(rx2, ry2 - ds);
+      c.lineTo(rx2 + ds * 1.6, ry2);
+      c.lineTo(rx2, ry2 + ds);
+      c.lineTo(rx2 - ds * 1.6, ry2);
+      c.closePath();
       c.fill();
       c.restore();
     }
 
-    /* 外框 */
+    /* 外框 + 内细金线 */
     D.roundRect(0.5, 0.5, w - 1, h - 1, r);
     c.strokeStyle = opt.selected ? '#ffe9a8' : col.border;
-    c.lineWidth = opt.selected ? Math.max(3, w * 0.022) : Math.max(1.6, w * 0.011);
+    c.lineWidth = opt.selected ? Math.max(3, w * 0.022) : Math.max(1.8, w * 0.012);
+    c.stroke();
+    D.roundRect(3.5, 3.5, w - 7, h - 7, Math.max(3, r - 3));
+    c.strokeStyle = opt.selected ? 'rgba(255,233,168,0.45)' : 'rgba(255,232,175,0.14)';
+    c.lineWidth = 1;
     c.stroke();
 
     if (opt.disabled) {

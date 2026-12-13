@@ -6,7 +6,7 @@ var XY = (globalThis.XY = globalThis.XY || {});
   var B = XY.battle, RUN = XY.run, CV = XY.cardview;
   var R = XY.relics;
 
-  var CARD_W = 176, CARD_H = 242;
+  var CARD_W = 154, CARD_H = 228;
   var BOTTOM_H = 96;
 
   XY.scenes = XY.scenes || {};
@@ -64,10 +64,10 @@ var XY = (globalThis.XY = globalThis.XY || {});
       var n = Math.max(1, this.b ? this.b.enemies.length : 2);
 
       /* 敌人：按空间与宽度双重约束定尺寸，避免 3 个敌人互相盖住 */
-      var eH = U.clamp(bandH * 0.30, 140, 300);
+      var eH = U.clamp(bandH * 0.29, 140, 286);
       eH = Math.min(eH, D.W / n * 1.02);
       this.enemyAvatar = eH;
-      this.enemyFeet = bandTop + 42 + eH;      // 42 = 意图气泡高度
+      this.enemyFeet = bandTop + 62 + eH;      // 留足顶部意图气泡与立绘头饰间距
 
       /* 玩家：贴底，尺寸按剩余空间收缩，保证头顶不被敌人压住 */
       var maxPlayerH = Math.min(bandH * 0.28, 290);
@@ -101,16 +101,16 @@ var XY = (globalThis.XY = globalThis.XY || {});
       var n = hand.length;
       var out = [];
       if (!n) return out;
-      var margin = 10;
-      var spacing = n > 1 ? Math.min(CARD_W + 6, (D.W - margin * 2 - CARD_W) / (n - 1)) : 0;
+      var margin = 8;
+      var spacing = n > 1 ? Math.min(CARD_W + 8, (D.W - margin * 2 - CARD_W) / (n - 1)) : 0;
       var totalW = spacing * (n - 1) + CARD_W;
       var startX = (D.W - totalW) / 2;
       for (var i = 0; i < n; i++) {
         var off = i - (n - 1) / 2;
         out.push({
           x: startX + i * spacing,
-          y: this.handTop - Math.abs(off) * Math.abs(off) * 1.6,
-          rot: off * 0.03,
+          y: this.handTop + Math.abs(off) * Math.abs(off) * 2.2,
+          rot: off * 0.022,
           scale: 1
         });
       }
@@ -131,6 +131,14 @@ var XY = (globalThis.XY = globalThis.XY || {});
         if (mo.y < this.hudH) { mo.y = D.H * 0.78; mo.x = Math.random() * D.W; }
         if (mo.x < -10) mo.x = D.W + 10;
         if (mo.x > D.W + 10) mo.x = -10;
+      }
+
+      /* 敌人 lunge 与受击闪白衰减 */
+      if (this.b.player && this.b.player.__flash > 0) this.b.player.__flash = Math.max(0, this.b.player.__flash - dt * 4.5);
+      for (var fi = 0; fi < this.b.enemies.length; fi++) {
+        var fen = this.b.enemies[fi];
+        if (fen.__lunge > 0) fen.__lunge = Math.max(0, fen.__lunge - dt * 3.0);
+        if (fen.__flash > 0) fen.__flash = Math.max(0, fen.__flash - dt * 4.5);
       }
 
       B.update(this.b, dt);
@@ -159,6 +167,13 @@ var XY = (globalThis.XY = globalThis.XY || {});
         if (v.t === 'float') {
           var pos = v.who === 'p' ? this.playerPos() : this.enemyPosById(v.who);
           var h = pos.h;
+          if (v.text && String(v.text).charAt(0) === '-') {
+            if (v.who === 'p' && this.b.player) this.b.player.__flash = 1;
+            else {
+              var hitE = this.enemyById(v.who);
+              if (hitE) hitE.__flash = 1;
+            }
+          }
           this.fx.push({
             kind: 'dmg', x: pos.x + (Math.random() - 0.5) * 30, y: pos.y - h * 0.55,
             vy: -70, text: v.text, color: v.color, size: v.big ? 54 : 40, t: 0, dur: 0.95
@@ -404,40 +419,54 @@ var XY = (globalThis.XY = globalThis.XY || {});
         c.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
       }
 
-      /* 背景 */
-      var g = c.createLinearGradient(0, 0, 0, D.H);
-      g.addColorStop(0, act.bg[0]);
-      g.addColorStop(0.55, D.mix ? D.mix(act.bg[0], act.bg[1], 0.5) : act.bg[1]);
-      g.addColorStop(1, act.bg[1]);
-      c.fillStyle = g;
-      c.fillRect(-30, -30, D.W + 60, D.H + 60);
+      /* 背景：优先渲染章节厚涂战场原画 */
+      var bgKey = XY.assets && XY.assets.battleBgKey ? XY.assets.battleBgKey(this.run.map.act) : null;
+      var bgImg = bgKey ? XY.assets.get(bgKey) : null;
+      if (bgImg && D.imageCover(bgImg, -30, -30, D.W + 60, D.H + 60)) {
+        /* 柔暗压底与上下可读性暗角 */
+        var ov = c.createLinearGradient(0, 0, 0, D.H);
+        ov.addColorStop(0, 'rgba(6,5,10,0.46)');
+        ov.addColorStop(0.22, 'rgba(6,5,10,0.12)');
+        ov.addColorStop(0.62, 'rgba(6,5,10,0.18)');
+        ov.addColorStop(0.84, 'rgba(5,4,9,0.72)');
+        ov.addColorStop(1, 'rgba(5,4,9,0.92)');
+        c.fillStyle = ov;
+        c.fillRect(-30, -30, D.W + 60, D.H + 60);
+      } else {
+        var g = c.createLinearGradient(0, 0, 0, D.H);
+        g.addColorStop(0, act.bg[0]);
+        g.addColorStop(0.55, D.mix ? D.mix(act.bg[0], act.bg[1], 0.5) : act.bg[1]);
+        g.addColorStop(1, act.bg[1]);
+        c.fillStyle = g;
+        c.fillRect(-30, -30, D.W + 60, D.H + 60);
 
-      /* 雾气/光效 */
-      c.save();
-      c.globalAlpha = 0.10 + Math.sin(t * 0.7) * 0.03;
-      var rg = c.createRadialGradient(D.W * 0.5, this.enemyFeet - 120, 40, D.W * 0.5, this.enemyFeet - 120, 420);
-      rg.addColorStop(0, act.color);
-      rg.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = rg;
-      c.fillRect(0, 0, D.W, D.H);
-      c.restore();
+        /* 雾气/光效 */
+        c.save();
+        c.globalAlpha = 0.10 + Math.sin(t * 0.7) * 0.03;
+        var rg = c.createRadialGradient(D.W * 0.5, this.enemyFeet - 120, 40, D.W * 0.5, this.enemyFeet - 120, 420);
+        rg.addColorStop(0, act.color);
+        rg.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = rg;
+        c.fillRect(0, 0, D.W, D.H);
+        c.restore();
 
-      /* 地面 */
-      c.save();
-      c.globalAlpha = 0.5;
-      D.mountains(this.enemyFeet - 140, 'rgba(0,0,0,0.45)', 60, this.run.map.act * 3 + 1, 4);
-      c.restore();
+        /* 地面 */
+        c.save();
+        c.globalAlpha = 0.5;
+        D.mountains(this.enemyFeet - 140, 'rgba(0,0,0,0.45)', 60, this.run.map.act * 3 + 1, 4);
+        c.restore();
 
-      /* 敌阵石台 */
-      c.save();
-      var pg = c.createRadialGradient(D.W * 0.5, this.enemyFeet + 10, 10, D.W * 0.5, this.enemyFeet + 10, D.W * 0.55);
-      pg.addColorStop(0, 'rgba(120,110,90,0.16)');
-      pg.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = pg;
-      c.beginPath();
-      c.ellipse(D.W * 0.5, this.enemyFeet + 10, D.W * 0.52, 70, 0, 0, Math.PI * 2);
-      c.fill();
-      c.restore();
+        /* 敌阵石台 */
+        c.save();
+        var pg = c.createRadialGradient(D.W * 0.5, this.enemyFeet + 10, 10, D.W * 0.5, this.enemyFeet + 10, D.W * 0.55);
+        pg.addColorStop(0, 'rgba(120,110,90,0.16)');
+        pg.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = pg;
+        c.beginPath();
+        c.ellipse(D.W * 0.5, this.enemyFeet + 10, D.W * 0.52, 70, 0, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
 
       /* 中景雾带 */
       c.save();
@@ -520,7 +549,7 @@ var XY = (globalThis.XY = globalThis.XY || {});
       D.character(p.art, pos.x, pos.y, pos.h, {
         idle: true, t: t, attack: this.drag !== null,
         alpha: p.alive ? 1 : 0.25,
-        flash: 0
+        flash: p.__flash || 0
       });
       /* 粒子光环 */
       D.ctx.save();
@@ -543,7 +572,7 @@ var XY = (globalThis.XY = globalThis.XY || {});
       D.character(e.art, pos.x + lungeX, pos.y, pos.h, {
         idle: alive, t: t, seed: e.idx * 2.1,
         alpha: alive ? 1 : 0.0,
-        flash: 0
+        flash: e.__flash || 0
       });
       if (!alive) return;
 
@@ -565,7 +594,7 @@ var XY = (globalThis.XY = globalThis.XY || {});
       this.renderStatus(e, pos.x, by + 40, 'e' + e.idx, true);
 
       /* 意图 */
-      this.renderIntent(e, pos.x, pos.y - pos.h - 34);
+      this.renderIntent(e, pos.x, pos.y - pos.h * 1.14 - 28);
     },
 
     renderStatus: function (ent, x, y, who, compact) {
@@ -688,20 +717,28 @@ var XY = (globalThis.XY = globalThis.XY || {});
       var b = this.b;
       var lay = this.handLayout();
       var dragIdx = this.drag ? this.drag.idx : -1;
-      for (var i = 0; i < lay.length; i++) {
+      var order = [];
+      for (var oi = 0; oi < lay.length; oi++) {
+        if (oi === dragIdx || oi === this.selected) continue;
+        order.push(oi);
+      }
+      if (this.selected >= 0 && this.selected < lay.length && this.selected !== dragIdx) {
+        order.push(this.selected);
+      }
+      for (var k = 0; k < order.length; k++) {
+        var i = order[k];
         var L = lay[i];
-        if (i === dragIdx) continue;
         var card = b.hand[i];
         var d = C.DB[card.id];
         var sel = (i === this.selected);
         var playable = b.phase === 'player' && !b.over && !B.isBusy(b) && d.type !== 'curse' && (b.energy >= d.cost);
-        var yOff = sel ? -56 : 0;
-        var sc = sel ? 1.10 : 1;
+        var yOff = sel ? -58 : 0;
+        var sc = sel ? 1.16 : 1;
 
         var c = D.ctx;
         c.save();
         c.translate(L.x + CARD_W / 2, L.y + CARD_H / 2 + yOff);
-        c.rotate(L.rot * (sel ? 0.3 : 1));
+        c.rotate(L.rot * (sel ? 0.2 : 1));
         c.translate(-(L.x + CARD_W / 2), -(L.y + CARD_H / 2 + yOff));
         CV.draw(card, L.x, L.y + yOff, CARD_W, CARD_H, {
           scale: sc, disabled: !playable && d.type !== 'curse', glow: sel ? true : (playable ? 6 : false),
@@ -709,11 +746,10 @@ var XY = (globalThis.XY = globalThis.XY || {});
         });
         c.restore();
 
-        /* 命中区域（只对非最上层做块状，使用数组顺序） */
         UI.hit(L.x, L.y + yOff - (sel ? 40 : 0), CARD_W, CARD_H + 40, {
           onClick: null,
           data: i
-        }).cardIdx = i;
+        }, { z: sel ? 10 : i }).cardIdx = i;
       }
     },
 
@@ -795,12 +831,21 @@ var XY = (globalThis.XY = globalThis.XY || {});
             c.fill();
           }
         } else if (f.kind === 'slash') {
-          c.globalAlpha = (1 - k) * 0.5;
+          c.globalAlpha = (1 - k) * 0.88;
+          c.shadowColor = '#ff7a3c';
+          c.shadowBlur = 18;
           c.strokeStyle = '#ffe9a8';
-          c.lineWidth = 4;
+          c.lineWidth = Math.max(2, (1 - k) * 10);
+          c.lineCap = 'round';
           c.beginPath();
-          c.moveTo(D.W * 0.25, D.H * 0.62);
-          c.lineTo(D.W * 0.75, D.H * 0.30);
+          c.moveTo(D.W * 0.22, D.H * 0.56);
+          c.quadraticCurveTo(D.W * 0.48, D.H * 0.32 - k * 24, D.W * 0.78, D.H * 0.26);
+          c.stroke();
+          c.strokeStyle = '#ff6b3a';
+          c.lineWidth = Math.max(1, (1 - k) * 4);
+          c.beginPath();
+          c.moveTo(D.W * 0.26, D.H * 0.59);
+          c.quadraticCurveTo(D.W * 0.52, D.H * 0.36 - k * 18, D.W * 0.74, D.H * 0.30);
           c.stroke();
         } else if (f.kind === 'toast') {
           c.globalAlpha = k < 0.2 ? k / 0.2 : 1 - Math.max(0, (k - 0.6) / 0.4);

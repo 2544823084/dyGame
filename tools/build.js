@@ -34,6 +34,24 @@ out += 'XY.main();\n';
 fs.mkdirSync(OUT_DIR, { recursive: true });
 fs.writeFileSync(path.join(OUT_DIR, 'game.js'), out, 'utf8');
 
+/* 同步复制美术资源 assets/ -> dist/assets/ */
+function copyDir(src, dst) {
+  if (!fs.existsSync(src)) return 0;
+  fs.mkdirSync(dst, { recursive: true });
+  let bytes = 0;
+  for (const name of fs.readdirSync(src)) {
+    const sp = path.join(src, name);
+    const dp = path.join(dst, name);
+    const st = fs.statSync(sp);
+    if (st.isDirectory()) bytes += copyDir(sp, dp);
+    else { fs.copyFileSync(sp, dp); bytes += st.size; }
+  }
+  return bytes;
+}
+const assetDst = path.join(OUT_DIR, 'assets');
+if (fs.existsSync(assetDst)) fs.rmSync(assetDst, { recursive: true, force: true });
+const assetBytes = copyDir(path.join(ROOT, 'assets'), assetDst);
+
 /* 同步写 game.json / project.config.json */
 const gameJson = {
   deviceOrientation: 'portrait',
@@ -52,6 +70,8 @@ const projectConfig = {
 };
 fs.writeFileSync(path.join(OUT_DIR, 'project.config.json'), JSON.stringify(projectConfig, null, 2), 'utf8');
 
-const kb = (Buffer.byteLength(out, 'utf8') / 1024).toFixed(1);
-console.log('✓ 打包完成: ' + path.join(OUT_DIR, 'game.js') + '  (' + kb + ' KB)');
-if (parseFloat(kb) > 1500) console.log('  ! 超过 1.5MB，建议拆分分包或压缩资源');
+const jsBytes = Buffer.byteLength(out, 'utf8');
+const totalKB = ((jsBytes + assetBytes) / 1024).toFixed(1);
+console.log('✓ 打包完成: ' + path.join(OUT_DIR, 'game.js') +
+  '  (JS ' + (jsBytes / 1024).toFixed(1) + ' KB + 美术 ' + (assetBytes / 1024).toFixed(1) + ' KB = 总计 ' + totalKB + ' KB)');
+if (parseFloat(totalKB) > 3600) console.log('  ! 接近 4MB 主包上限，建议拆分章节分包 subpackages');

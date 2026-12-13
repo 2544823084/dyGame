@@ -61,73 +61,91 @@ var XY = (globalThis.XY = globalThis.XY || {});
     },
     render: function () {
       var t = this.t;
-      /* 背景 */
-      var g = D.ctx.createLinearGradient(0, 0, 0, D.H);
-      g.addColorStop(0, '#2a1d33');
-      g.addColorStop(0.45, '#1a1424');
-      g.addColorStop(1, '#0a0810');
-      D.ctx.fillStyle = g;
-      D.ctx.fillRect(0, 0, D.W, D.H);
+      var bgImg = XY.assets && XY.assets.get('bg_title');
+      if (bgImg && D.imageCover(bgImg, 0, 0, D.W, D.H)) {
+        /* 柔暗上下压边：保证标题与底部按钮层次分明，绝不出现硬切矩形线 */
+        var vg = D.ctx.createLinearGradient(0, 0, 0, D.H);
+        vg.addColorStop(0, 'rgba(8,6,14,0.18)');
+        vg.addColorStop(0.32, 'rgba(8,6,14,0.12)');
+        vg.addColorStop(0.56, 'rgba(8,6,14,0.48)');
+        vg.addColorStop(0.84, 'rgba(6,5,10,0.82)');
+        vg.addColorStop(1, 'rgba(6,5,10,0.96)');
+        D.ctx.fillStyle = vg;
+        D.ctx.fillRect(0, 0, D.W, D.H);
+      } else {
+        /* 无图兜底 */
+        var g = D.ctx.createLinearGradient(0, 0, 0, D.H);
+        g.addColorStop(0, '#2a1d33');
+        g.addColorStop(0.45, '#1a1424');
+        g.addColorStop(1, '#0a0810');
+        D.ctx.fillStyle = g;
+        D.ctx.fillRect(0, 0, D.W, D.H);
 
-      /* 满月 */
-      var mx = D.W * 0.5, my = D.H * 0.27, mr = D.W * 0.20;
-      var mg = D.ctx.createRadialGradient(mx, my, mr * 0.2, mx, my, mr * 2.6);
-      mg.addColorStop(0, 'rgba(255,220,150,0.30)');
-      mg.addColorStop(0.4, 'rgba(255,190,110,0.10)');
-      mg.addColorStop(1, 'rgba(255,190,110,0)');
-      D.ctx.fillStyle = mg;
-      D.ctx.fillRect(0, 0, D.W, D.H);
+        /* 满月 */
+        var mx = D.W * 0.5, my = D.H * 0.25, mr = D.W * 0.19;
+        var mg = D.ctx.createRadialGradient(mx, my, mr * 0.2, mx, my, mr * 2.6);
+        mg.addColorStop(0, 'rgba(255,220,150,0.30)');
+        mg.addColorStop(0.4, 'rgba(255,190,110,0.10)');
+        mg.addColorStop(1, 'rgba(255,190,110,0)');
+        D.ctx.fillStyle = mg;
+        D.ctx.fillRect(0, 0, D.W, D.H);
 
-      D.circle(mx, my, mr, '#f2d9a0');
-      D.ctx.save();
-      D.ctx.globalAlpha = 0.18;
-      D.circle(mx - mr * 0.30, my - mr * 0.22, mr * 0.26, '#c9a874');
-      D.circle(mx + mr * 0.38, my + mr * 0.30, mr * 0.18, '#c9a874');
-      D.ctx.restore();
+        D.circle(mx, my, mr, '#f2d9a0');
+        D.ctx.save();
+        D.ctx.globalAlpha = 0.18;
+        D.circle(mx - mr * 0.30, my - mr * 0.22, mr * 0.26, '#c9a874');
+        D.circle(mx + mr * 0.38, my + mr * 0.30, mr * 0.18, '#c9a874');
+        D.ctx.restore();
 
-      /* 云 */
-      for (var i = 0; i < this.clouds.length; i++) {
-        var c = this.clouds[i];
-        D.cloud(c.x, c.y, c.s, '#e8d8c0', c.a);
+        /* 云 */
+        for (var i = 0; i < this.clouds.length; i++) {
+          var c = this.clouds[i];
+          D.cloud(c.x, c.y, c.s, '#e8d8c0', c.a);
+        }
+
+        /* 远山 */
+        D.mountains(D.H * 0.80, '#161020', 90, 1.2, 4);
+        D.mountains(D.H * 0.88, '#0d0913', 60, 3.4, 5);
       }
-      /* 粒子 */
+
+      /* 飘浮金尘粒子 */
       for (var j = 0; j < this.parts.length; j++) {
         var p = this.parts[j];
         D.ctx.save();
-        D.ctx.globalAlpha = p.a * (0.6 + 0.4 * Math.sin(t * 2 + p.x));
+        D.ctx.globalAlpha = p.a * (0.55 + 0.45 * Math.sin(t * 2 + p.x));
         D.circle(p.x, p.y, p.r, '#ffe9a8');
         D.ctx.restore();
       }
 
-      /* 远山 */
-      D.mountains(D.H * 0.80, '#161020', 90, 1.2, 4);
-      D.mountains(D.H * 0.88, '#0d0913', 60, 3.4, 5);
-
-      /* 标题 */
-      var ty = D.H * 0.40;
-      /* 标题底衬，避免和满月糊在一起 */
-      var tg = D.ctx.createRadialGradient(D.W / 2, ty + 40, 20, D.W / 2, ty + 40, 340);
+      /* 标题（置于月轮下方，全画幅柔和径向暗晕，绝不裁断） */
+      var ty = D.H * 0.42;
+      var tg = D.ctx.createRadialGradient(D.W / 2, ty + 30, 10, D.W / 2, ty + 30, 360);
       tg.addColorStop(0, 'rgba(6,5,12,0.72)');
+      tg.addColorStop(0.55, 'rgba(6,5,12,0.34)');
       tg.addColorStop(1, 'rgba(6,5,12,0)');
       D.ctx.fillStyle = tg;
-      D.ctx.fillRect(0, ty - 220, D.W, 480);
+      D.ctx.fillRect(0, 0, D.W, D.H);
       D.ctx.save();
-      D.ctx.shadowColor = 'rgba(255,190,80,0.55)';
-      D.ctx.shadowBlur = 30;
-      D.text('西 游', D.W / 2, ty, { size: 104, color: '#f6e2b0', align: 'center', weight: 'bold' });
+      D.ctx.shadowColor = 'rgba(255,180,64,0.72)';
+      D.ctx.shadowBlur = 32;
+      D.text('西 游', D.W / 2, ty, { size: 112, color: '#f9e6b8', align: 'center', weight: 'bold' });
       D.ctx.restore();
-      D.text('八 十 一 难', D.W / 2, ty + 74, { size: 44, color: UI.C.gold, align: 'center', weight: 'bold' });
-      D.hline(D.W * 0.30, D.W * 0.70, ty + 104, 'rgba(232,194,74,0.35)', 1.5);
-      D.text('卡牌 · 回合 · 一路向西', D.W / 2, ty + 136, { size: 22, color: 'rgba(246,239,227,0.5)', align: 'center' });
+      D.text('八 十 一 难', D.W / 2, ty + 72, { size: 44, color: UI.C.gold, align: 'center', weight: 'bold', shadow: 'rgba(0,0,0,0.85)', shadowBlur: 10 });
+      D.hline(D.W * 0.28, D.W * 0.72, ty + 102, 'rgba(232,194,74,0.48)', 1.5);
+      D.text('卡牌 · 回合 · 一路向西', D.W / 2, ty + 134, { size: 22, color: 'rgba(246,239,227,0.72)', align: 'center', shadow: 'rgba(0,0,0,0.8)', shadowBlur: 6 });
 
-      /* 师徒剪影 */
-      var baseY = D.H * 0.80;
+      /* 师徒四人错落站位（背景柔和暖金背光） */
+      var baseY = D.H * 0.81;
       D.ctx.save();
-      D.ctx.globalAlpha = 0.92;
-      D.character('bajie', D.W * 0.22, baseY, 190, { idle: true, t: t, seed: 1 });
-      D.character('wukong', D.W * 0.44, baseY + 6, 210, { idle: true, t: t, seed: 2 });
-      D.character('tangseng', D.W * 0.62, baseY, 195, { idle: true, t: t, seed: 3 });
-      D.character('shaseng', D.W * 0.80, baseY + 4, 200, { idle: true, t: t, seed: 4 });
+      var hg = D.ctx.createRadialGradient(D.W / 2, baseY - 120, 20, D.W / 2, baseY - 100, 340);
+      hg.addColorStop(0, 'rgba(232,194,74,0.16)');
+      hg.addColorStop(1, 'rgba(0,0,0,0)');
+      D.ctx.fillStyle = hg;
+      D.ctx.fillRect(0, baseY - 380, D.W, 420);
+      D.character('bajie', D.W * 0.19, baseY - 10, 208, { idle: true, t: t, seed: 1, spriteScale: 1.15 });
+      D.character('shaseng', D.W * 0.81, baseY - 10, 212, { idle: true, t: t, seed: 4, spriteScale: 1.15 });
+      D.character('tangseng', D.W * 0.62, baseY + 2, 214, { idle: true, t: t, seed: 3, spriteScale: 1.15 });
+      D.character('wukong', D.W * 0.39, baseY + 10, 232, { idle: true, t: t, seed: 2, spriteScale: 1.18 });
       D.ctx.restore();
 
       /* 按钮 */
@@ -215,21 +233,27 @@ var XY = (globalThis.XY = globalThis.XY || {});
     render: function () {
       var t = this.t;
       var run = this;
-      var g = D.ctx.createLinearGradient(0, 0, 0, D.H);
-      g.addColorStop(0, '#1c1830');
-      g.addColorStop(1, '#0a0812');
-      D.ctx.fillStyle = g;
-      D.ctx.fillRect(0, 0, D.W, D.H);
+      var bgImg = XY.assets && XY.assets.get('bg_title');
+      if (bgImg && D.imageCover(bgImg, 0, 0, D.W, D.H)) {
+        D.ctx.fillStyle = 'rgba(10,8,16,0.78)';
+        D.ctx.fillRect(0, 0, D.W, D.H);
+      } else {
+        var g = D.ctx.createLinearGradient(0, 0, 0, D.H);
+        g.addColorStop(0, '#1c1830');
+        g.addColorStop(1, '#0a0812');
+        D.ctx.fillStyle = g;
+        D.ctx.fillRect(0, 0, D.W, D.H);
+      }
 
-      D.text('选 择 取 经 人', D.W / 2, D.L.safeTop + 66, { size: 42, color: UI.C.goldLight, align: 'center', weight: 'bold' });
-      D.text('师徒四人，各有其道', D.W / 2, D.L.safeTop + 106, { size: 21, color: 'rgba(246,239,227,0.45)', align: 'center' });
+      D.text('选 择 取 经 人', D.W / 2, D.L.safeTop + 66, { size: 42, color: UI.C.goldLight, align: 'center', weight: 'bold', shadow: 'rgba(0,0,0,0.8)', shadowBlur: 10 });
+      D.text('师徒四人，各有其道', D.W / 2, D.L.safeTop + 106, { size: 21, color: 'rgba(246,239,227,0.58)', align: 'center' });
 
       var n = CH.list.length;
       var cw = 172, gap = 10;
       var totalW = n * cw + (n - 1) * gap;
       var startX = (D.W - totalW) / 2;
       var cy = D.L.safeTop + 136;
-      var chh = 178;
+      var chh = 198;
 
       for (var i = 0; i < n; i++) {
         var ch = CH.get(CH.list[i]);
@@ -242,14 +266,19 @@ var XY = (globalThis.XY = globalThis.XY || {});
           D.ctx.shadowBlur = 22;
         }
         D.panel(x, cy + lifted, cw, chh, {
-          grad: isSel ? [ch.color + '66', ch.color + '22'] : ['rgba(255,255,255,0.08)', 'rgba(255,255,255,0.025)'],
-          stroke: isSel ? ch.color : 'rgba(255,255,255,0.14)',
+          grad: isSel ? [ch.color + '55', 'rgba(18,14,24,0.92)'] : ['rgba(28,22,36,0.86)', 'rgba(14,11,20,0.92)'],
+          stroke: isSel ? ch.color : 'rgba(232,194,74,0.22)',
           lw: isSel ? 3 : 1.5
         });
         D.ctx.restore();
-        D.character(ch.art, x + cw / 2, cy + chh - 42 + lifted, 138, { idle: true, t: t, seed: i * 2.3 });
+        /* 裁切在角色格内，防止宽兵器越界 */
+        D.ctx.save();
+        D.roundRect(x + 3, cy + lifted + 3, cw - 6, chh - 42, 14);
+        D.ctx.clip();
+        D.character(ch.art, x + cw / 2, cy + chh - 42 + lifted, 146, { idle: true, t: t, seed: i * 2.3, spriteScale: 1.02, shadow: false });
+        D.ctx.restore();
         D.text(ch.name, x + cw / 2, cy + chh - 18 + lifted, {
-          size: 21, color: isSel ? '#ffe9a8' : 'rgba(246,239,227,0.65)', align: 'center', weight: 'bold'
+          size: 21, color: isSel ? '#ffe9a8' : 'rgba(246,239,227,0.72)', align: 'center', weight: 'bold'
         });
         UI.hit(x, cy, cw, chh, { onClick: (function (idx) { return function () { run.sel = idx; XY.audio.sfx('tap'); }; })(i) });
       }

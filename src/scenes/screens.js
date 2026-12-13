@@ -32,7 +32,13 @@ var XY = (globalThis.XY = globalThis.XY || {});
     update: function (dt) { this.t += dt; },
     render: function () {
       var t = this.t;
-      D.bgGradient('#1d1828', '#08060e');
+      var rbg = XY.assets && XY.assets.get('bg_map');
+      if (rbg && D.imageCover(rbg, 0, 0, D.W, D.H)) {
+        D.ctx.fillStyle = 'rgba(12,9,18,0.80)';
+        D.ctx.fillRect(0, 0, D.W, D.H);
+      } else {
+        D.bgGradient('#1d1828', '#08060e');
+      }
       var c = D.ctx;
       c.save();
       c.globalAlpha = 0.18 + Math.sin(t * 1.4) * 0.05;
@@ -201,7 +207,13 @@ var XY = (globalThis.XY = globalThis.XY || {});
     toast: function (s) { this.msg = s; this.msgT = 1.6; },
     render: function () {
       var run = this.run;
-      D.bgGradient('#241c2e', '#0b0812');
+      var sbg = XY.assets && XY.assets.get('bg_map');
+      if (sbg && D.imageCover(sbg, 0, 0, D.W, D.H)) {
+        D.ctx.fillStyle = 'rgba(14,10,20,0.82)';
+        D.ctx.fillRect(0, 0, D.W, D.H);
+      } else {
+        D.bgGradient('#241c2e', '#0b0812');
+      }
       var c = D.ctx;
       /* 顶部装饰：不放灯笼，避免和铜钱打架 */
       c.save();
@@ -383,7 +395,13 @@ var XY = (globalThis.XY = globalThis.XY || {});
     update: function (dt) { this.t += dt; },
     render: function () {
       var t = this.t;
-      D.bgGradient('#1a2030', '#070910');
+      var restBg = XY.assets && XY.assets.get('bg_battle_ch1');
+      if (restBg && D.imageCover(restBg, 0, 0, D.W, D.H)) {
+        D.ctx.fillStyle = 'rgba(8,10,16,0.70)';
+        D.ctx.fillRect(0, 0, D.W, D.H);
+      } else {
+        D.bgGradient('#1a2030', '#070910');
+      }
       var c = D.ctx;
       /* 篝火 */
       var fx = D.W / 2, fy = D.H * 0.60;
@@ -534,7 +552,13 @@ var XY = (globalThis.XY = globalThis.XY || {});
     update: function (dt) { this.t += dt; },
     render: function () {
       var run = this.run, ev = this.ev, t = this.t;
-      D.bgGradient('#20222c', '#08090f');
+      var ebg = XY.assets && XY.assets.get('bg_battle_ch1');
+      if (ebg && D.imageCover(ebg, 0, 0, D.W, D.H)) {
+        D.ctx.fillStyle = 'rgba(8,10,14,0.74)';
+        D.ctx.fillRect(0, 0, D.W, D.H);
+      } else {
+        D.bgGradient('#20222c', '#08090f');
+      }
       var c = D.ctx;
       c.save();
       c.globalAlpha = 0.22;
@@ -782,7 +806,11 @@ var XY = (globalThis.XY = globalThis.XY || {});
     },
     render: function () {
       var t = this.t, run = this.run;
-      if (this.won) D.bgGradient('#2a2416', '#0c0a06');
+      var obg = XY.assets && XY.assets.get(this.won ? 'bg_battle_ch3' : 'bg_title');
+      if (obg && D.imageCover(obg, 0, 0, D.W, D.H)) {
+        D.ctx.fillStyle = this.won ? 'rgba(18,14,8,0.76)' : 'rgba(18,8,12,0.82)';
+        D.ctx.fillRect(0, 0, D.W, D.H);
+      } else if (this.won) D.bgGradient('#2a2416', '#0c0a06');
       else D.bgGradient('#23141a', '#09060a');
       var c = D.ctx;
       c.save();

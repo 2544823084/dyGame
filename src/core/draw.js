@@ -14,7 +14,7 @@ var XY = (globalThis.XY = globalThis.XY || {});
   D.logicalW = 750;
   D.logicalH = 1334;
   D.L = {};          // 布局
-  D.FONT = 'sans-serif';
+  D.FONT = '"Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif';
 
   /* ---------------- 画布 ---------------- */
   D.init = function (canvas, info) {
@@ -149,6 +149,25 @@ var XY = (globalThis.XY = globalThis.XY || {});
     var c = D.ctx;
     c.beginPath(); c.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2);
     if (fill) { c.fillStyle = fill; c.fill(); }
+  };
+
+  /** 等比铺满绘制（背景 / 插画裁剪区） */
+  D.imageCover = function (img, x, y, w, h, alpha) {
+    if (!img) return false;
+    var iw = img.naturalWidth || img.width || 0;
+    var ih = img.naturalHeight || img.height || 0;
+    if (!iw || !ih) return false;
+    var c = D.ctx;
+    var sc = Math.max(w / iw, h / ih);
+    var dw = iw * sc, dh = ih * sc;
+    c.save();
+    if (alpha !== undefined && alpha < 1) c.globalAlpha = alpha;
+    c.beginPath();
+    c.rect(x, y, w, h);
+    c.clip();
+    c.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    c.restore();
+    return true;
   };
 
   /* ---------------- 文字 ---------------- */
@@ -335,6 +354,7 @@ var XY = (globalThis.XY = globalThis.XY || {});
     bajie: { type: 'pig', skin: '#f2b3b8', robe: '#3f6f8f', trim: '#e8d9b0', hair: '#2f2a2a', accent: '#e8d9b0', weapon: 'rake', ears: 'pig' },
     shaseng: { type: 'monk', skin: '#8a9bb0', robe: '#4f5f7f', trim: '#c8d4e6', hair: '#1f2430', accent: '#c8d4e6', weapon: 'staff2', beard: true },
     tangseng: { type: 'monk', skin: '#f2d2b8', robe: '#f3ede0', trim: '#c9a227', hair: '#2b2b2b', accent: '#c9a227', weapon: 'khakkhara', crown: 'monk' },
+    guanyin: { type: 'woman', skin: '#f4e8dc', robe: '#e8eee6', trim: '#d8b85c', hair: '#1d1c22', accent: '#8ad0b0', weapon: 'none', halo: true },
     bailong: { type: 'horse', skin: '#f2f2f4', robe: '#cfe3f5', trim: '#8fd0ff', hair: '#dfe9f2', accent: '#8fd0ff' },
 
     /* ---- 妖 ---- */
@@ -368,6 +388,55 @@ var XY = (globalThis.XY = globalThis.XY || {});
     var dead = opt.dead;
     var alpha = opt.alpha === undefined ? 1 : opt.alpha;
     var squash = opt.squash || 1;
+
+    /* 路线 A：优先渲染已就绪的真美术透明立绘；无头/未加载时无缝回退至程序化绘制 */
+    var spKey = XY.assets && XY.assets.charKey ? XY.assets.charKey(id) : null;
+    var spImg = spKey ? XY.assets.get(spKey) : null;
+    if (spImg) {
+      var iw = spImg.naturalWidth || spImg.width;
+      var ih = spImg.naturalHeight || spImg.height;
+      var scaleMul = opt.spriteScale || 1.18;
+      var dh = h * scaleMul;
+      var dw = dh * (iw / ih);
+      var bScale = opt.idle === false ? 1 : 1 + Math.sin(t * 2.2 + (opt.seed || 0)) * 0.012;
+      c.save();
+      if (alpha < 1) c.globalAlpha = alpha;
+      c.translate(x, y);
+
+      /* 脚底环境接触阴影 */
+      if (opt.shadow !== false) {
+        var sg = c.createRadialGradient(0, 0, 2, 0, 0, dw * 0.36);
+        sg.addColorStop(0, 'rgba(0,0,0,0.58)');
+        sg.addColorStop(0.65, 'rgba(0,0,0,0.22)');
+        sg.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = sg;
+        c.beginPath();
+        c.ellipse(0, 0, dw * 0.38, Math.max(8, h * 0.075), 0, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      /* 呼吸微动 + 攻击前倾 */
+      c.translate(0, breathe * 0.65);
+      if (opt.flipX) c.scale(-1, 1);
+      if (opt.attack) c.rotate(0.045 * Math.sin(t * 14));
+      c.scale((1 / squash) * (2 - bScale), squash * bScale);
+
+      c.drawImage(spImg, -dw / 2, -dh + Math.round(h * 0.03), dw, dh);
+
+      /* 受击白闪：用 lighter 仅提亮立绘不透明区域，不污染背景 */
+      if (flash > 0.01) {
+        c.globalCompositeOperation = 'lighter';
+        c.globalAlpha = Math.min(1, alpha * flash * 0.9);
+        c.drawImage(spImg, -dw / 2, -dh + Math.round(h * 0.03), dw, dh);
+        if (flash > 0.45) {
+          c.globalAlpha = Math.min(1, alpha * (flash - 0.35) * 0.9);
+          c.drawImage(spImg, -dw / 2, -dh + Math.round(h * 0.03), dw, dh);
+        }
+        c.globalCompositeOperation = 'source-over';
+      }
+      c.restore();
+      return;
+    }
 
     c.save();
     if (alpha < 1) c.globalAlpha = alpha;
@@ -851,18 +920,23 @@ var XY = (globalThis.XY = globalThis.XY || {});
     c.restore();
   };
 
-  /** 云纹装饰 */
+  /** 云纹装饰（每个圆弧独立成路径，避免连线破洞） */
   D.cloud = function (x, y, s, color, alpha) {
     var c = D.ctx;
     c.save();
     c.globalAlpha = alpha === undefined ? 0.5 : alpha;
     c.fillStyle = color || '#f6efe3';
-    c.beginPath();
-    c.arc(x, y, s * 0.5, 0, Math.PI * 2);
-    c.arc(x + s * 0.55, y - s * 0.12, s * 0.38, 0, Math.PI * 2);
-    c.arc(x - s * 0.55, y - s * 0.05, s * 0.34, 0, Math.PI * 2);
-    c.arc(x + s * 0.2, y + s * 0.2, s * 0.3, 0, Math.PI * 2);
-    c.fill();
+    var puffs = [
+      [0, 0, 0.50],
+      [0.52, -0.10, 0.38],
+      [-0.52, -0.05, 0.35],
+      [0.18, 0.16, 0.30]
+    ];
+    for (var i = 0; i < puffs.length; i++) {
+      c.beginPath();
+      c.arc(x + puffs[i][0] * s, y + puffs[i][1] * s, puffs[i][2] * s, 0, Math.PI * 2);
+      c.fill();
+    }
     c.restore();
   };
 })();

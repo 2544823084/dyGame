@@ -89,19 +89,36 @@ var XY = (globalThis.XY = globalThis.XY || {});
       var run = this.run, t = this.t;
       var act = RUN.ACTS[run.map.act] || RUN.FINAL;
 
-      /* 背景 */
-      var g = D.ctx.createLinearGradient(0, 0, 0, D.H);
-      g.addColorStop(0, act.bg[0]);
-      g.addColorStop(1, act.bg[1]);
-      D.ctx.fillStyle = g;
-      D.ctx.fillRect(0, 0, D.W, D.H);
+      /* 背景：优先渲染古宣纸水墨舆图，并叠加章节氛围晕染 */
+      var mapImg = XY.assets && XY.assets.get('bg_map');
+      if (mapImg && D.imageCover(mapImg, 0, 0, D.W, D.H)) {
+        var tint = D.ctx.createLinearGradient(0, 0, 0, D.H);
+        tint.addColorStop(0, 'rgba(12,10,8,0.45)');
+        tint.addColorStop(0.5, 'rgba(14,11,8,0.34)');
+        tint.addColorStop(1, 'rgba(8,6,6,0.62)');
+        D.ctx.fillStyle = tint;
+        D.ctx.fillRect(0, 0, D.W, D.H);
+        D.ctx.save();
+        D.ctx.globalAlpha = 0.14;
+        var ag = D.ctx.createRadialGradient(D.W / 2, D.H * 0.18, 20, D.W / 2, D.H * 0.18, 420);
+        ag.addColorStop(0, act.color);
+        ag.addColorStop(1, 'rgba(0,0,0,0)');
+        D.ctx.fillStyle = ag;
+        D.ctx.fillRect(0, 0, D.W, D.H);
+        D.ctx.restore();
+      } else {
+        var g = D.ctx.createLinearGradient(0, 0, 0, D.H);
+        g.addColorStop(0, act.bg[0]);
+        g.addColorStop(1, act.bg[1]);
+        D.ctx.fillStyle = g;
+        D.ctx.fillRect(0, 0, D.W, D.H);
 
-      /* 远山层 */
-      D.ctx.save();
-      D.ctx.globalAlpha = 0.5;
-      D.mountains(D.H * 0.55, 'rgba(0,0,0,0.35)', 70, run.map.act * 2.1, 4);
-      D.mountains(D.H * 0.72, 'rgba(0,0,0,0.45)', 50, run.map.act * 1.3 + 1, 5);
-      D.ctx.restore();
+        D.ctx.save();
+        D.ctx.globalAlpha = 0.5;
+        D.mountains(D.H * 0.55, 'rgba(0,0,0,0.35)', 70, run.map.act * 2.1, 4);
+        D.mountains(D.H * 0.72, 'rgba(0,0,0,0.45)', 50, run.map.act * 1.3 + 1, 5);
+        D.ctx.restore();
+      }
 
       /* 路径 */
       this.renderPaths();
@@ -195,19 +212,24 @@ var XY = (globalThis.XY = globalThis.XY || {});
           c.fill();
         }
 
-        /* 底圆 */
-        var g = c.createRadialGradient(p.x - r * 0.3, p.y - r * 0.4, r * 0.2, p.x, p.y, r);
+        /* 古铜/朱砂印章底圆 */
+        var g = c.createRadialGradient(p.x - r * 0.25, p.y - r * 0.35, r * 0.15, p.x, p.y, r);
         if (isVisited && !isCurrent) {
-          g.addColorStop(0, 'rgba(90,90,100,0.8)');
-          g.addColorStop(1, 'rgba(40,40,50,0.9)');
+          g.addColorStop(0, 'rgba(80,76,84,0.85)');
+          g.addColorStop(1, 'rgba(34,30,38,0.92)');
         } else {
-          g.addColorStop(0, st.color);
-          g.addColorStop(1, D.shade(st.color, -0.45));
+          g.addColorStop(0, D.shade(st.color, 0.15));
+          g.addColorStop(1, D.shade(st.color, -0.50));
         }
         c.beginPath(); c.arc(p.x, p.y, r, 0, Math.PI * 2);
         c.fillStyle = g; c.fill();
         c.lineWidth = isAvail ? 3.5 : 2;
-        c.strokeStyle = isAvail ? '#ffe9a8' : isCurrent ? '#fff' : 'rgba(0,0,0,0.5)';
+        c.strokeStyle = isAvail ? '#ffe9a8' : isCurrent ? '#fff' : 'rgba(232,194,74,0.38)';
+        c.stroke();
+        /* 内圈金线印章感 */
+        c.beginPath(); c.arc(p.x, p.y, r - 4, 0, Math.PI * 2);
+        c.lineWidth = 1;
+        c.strokeStyle = isAvail ? 'rgba(255,233,168,0.55)' : 'rgba(255,232,180,0.18)';
         c.stroke();
 
         /* 图标字 */
@@ -248,14 +270,15 @@ var XY = (globalThis.XY = globalThis.XY || {});
       c.fillRect(0, 0, D.W, y + 110);
       c.restore();
 
-      /* 头像（裁剪成正圆，只露头肩） */
+      /* 头像（裁剪成正圆，展示清晰头肩） */
       var ar = 30, ax = 20 + ar, ay = y + 10 + ar;
       c.save();
       c.beginPath(); c.arc(ax, ay, ar, 0, Math.PI * 2);
       c.fillStyle = '#1a1424'; c.fill();
       c.clip();
-      var chH = ar * 3.5;
-      D.character(run.char.art, ax, ay + chH * 0.78, chH, { idle: true, t: this.t });
+      var hasSp = !!(XY.assets && XY.assets.get(XY.assets.charKey(run.char.art)));
+      var chH = hasSp ? ar * 4.2 : ar * 3.5;
+      D.character(run.char.art, ax, ay + (hasSp ? chH * 0.72 : chH * 0.78), chH, { idle: true, t: this.t, spriteScale: 1.0, shadow: false });
       c.restore();
       c.beginPath(); c.arc(ax, ay, ar, 0, Math.PI * 2);
       c.strokeStyle = run.char.color; c.lineWidth = 2.5; c.stroke();

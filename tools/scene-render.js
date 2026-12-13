@@ -53,7 +53,7 @@ globalThis.requestAnimationFrame = () => 0;
 /* ---------------- 加载游戏 ---------------- */
 const FILES = [
   'src/platform.js',
-  'src/core/util.js', 'src/core/tween.js', 'src/core/audio.js',
+  'src/core/util.js', 'src/core/tween.js', 'src/core/audio.js', 'src/core/assets.js',
   'src/core/draw.js', 'src/core/ui.js', 'src/core/engine.js',
   'src/data/keywords.js', 'src/data/cards.js', 'src/data/characters.js',
   'src/data/relics.js', 'src/data/enemies.js', 'src/data/events.js',

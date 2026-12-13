@@ -90,53 +90,53 @@ var XY = (globalThis.XY = globalThis.XY || {});
     }
 
     var style = opt.style || 'primary';
-    var bg1, bg2, fg, stroke;
+    var bg1, bg2, fg, stroke, innerStroke;
     if (style === 'ghost') {
-      bg1 = 'rgba(255,255,255,' + (isHover ? 0.16 : 0.07) + ')';
-      bg2 = 'rgba(255,255,255,' + (isHover ? 0.10 : 0.03) + ')';
-      fg = UI.C.paper; stroke = 'rgba(255,255,255,0.25)';
+      bg1 = 'rgba(20,16,24,' + (isHover ? 0.82 : 0.64) + ')';
+      bg2 = 'rgba(10,8,14,' + (isHover ? 0.88 : 0.72) + ')';
+      fg = UI.C.paper; stroke = 'rgba(232,194,74,0.34)'; innerStroke = 'rgba(255,240,200,0.08)';
     } else if (style === 'gold') {
-      bg1 = isHover ? '#ffdf7a' : '#f3d066';
-      bg2 = isHover ? '#d9a93a' : '#bf8f2a';
-      fg = '#2a1c08'; stroke = 'rgba(255,240,190,0.85)';
+      bg1 = isHover ? '#f6d578' : '#e6bd56';
+      bg2 = isHover ? '#b37d22' : '#9c6a1a';
+      fg = '#1d1104'; stroke = '#fff0be'; innerStroke = 'rgba(90,48,8,0.45)';
     } else if (style === 'danger') {
-      bg1 = isHover ? '#e0604a' : '#c94f3a';
-      bg2 = isHover ? '#a83a28' : '#8e2f20';
-      fg = '#fff3ea'; stroke = 'rgba(255,180,150,0.5)';
+      bg1 = isHover ? '#cc4937' : '#a83626';
+      bg2 = isHover ? '#7a2117' : '#631a12';
+      fg = '#fff2e6'; stroke = 'rgba(255,190,150,0.65)'; innerStroke = 'rgba(255,220,190,0.16)';
     } else if (style === 'jade') {
-      bg1 = isHover ? '#5cc79e' : '#4fb08a';
-      bg2 = isHover ? '#3d8a6b' : '#2f6d54';
-      fg = '#06251a'; stroke = 'rgba(180,255,220,0.5)';
+      bg1 = isHover ? '#439676' : '#327a5f';
+      bg2 = isHover ? '#245844' : '#1b4535';
+      fg = '#ecfff6'; stroke = 'rgba(160,235,200,0.58)'; innerStroke = 'rgba(220,255,240,0.14)';
     } else {
-      bg1 = isHover ? '#453a63' : '#332a4d';
-      bg2 = isHover ? '#2a2340' : '#1d1830';
-      fg = UI.C.paper; stroke = 'rgba(232,194,74,0.45)';
+      bg1 = isHover ? '#3c304a' : '#2b2236';
+      bg2 = isHover ? '#1e1726' : '#15101c';
+      fg = UI.C.paper; stroke = 'rgba(232,194,74,0.52)'; innerStroke = 'rgba(255,232,170,0.12)';
     }
-    if (disabled) { bg1 = 'rgba(255,255,255,0.06)'; bg2 = 'rgba(255,255,255,0.03)'; fg = 'rgba(246,239,227,0.30)'; stroke = 'rgba(255,255,255,0.12)'; }
+    if (disabled) { bg1 = 'rgba(255,255,255,0.06)'; bg2 = 'rgba(255,255,255,0.03)'; fg = 'rgba(246,239,227,0.30)'; stroke = 'rgba(255,255,255,0.12)'; innerStroke = null; }
 
     var c = D.ctx;
     c.save();
     /* 外发光 */
     if (style === 'gold' && !disabled) {
-      c.shadowColor = 'rgba(255,210,90,0.45)';
-      c.shadowBlur = isHover ? 22 : 12;
+      c.shadowColor = 'rgba(255,198,82,0.42)';
+      c.shadowBlur = isHover ? 24 : 14;
     }
     D.roundRect(x, y + offset, w, h, r);
-    var g = c.createLinearGradient(x, y, x, y + h);
+    var g = c.createLinearGradient(x, y + offset, x, y + offset + h);
     g.addColorStop(0, bg1); g.addColorStop(1, bg2);
     c.fillStyle = g;
     c.fill();
     c.shadowBlur = 0;
-    c.lineWidth = 2;
+    c.lineWidth = style === 'gold' ? 2.2 : 1.6;
     c.strokeStyle = stroke;
     c.stroke();
-    /* 顶部高光 */
-    c.save();
-    D.roundRect(x + 2, y + offset + 2, w - 4, h * 0.42, r - 2);
-    c.clip();
-    c.fillStyle = 'rgba(255,255,255,' + (style === 'ghost' ? 0.05 : 0.13) + ')';
-    c.fillRect(x, y + offset, w, h * 0.42);
-    c.restore();
+    /* 内描金细框（国风牌匾质感） */
+    if (innerStroke && h >= 36) {
+      D.roundRect(x + 4, y + offset + 4, w - 8, h - 8, Math.max(3, r - 3));
+      c.lineWidth = 1;
+      c.strokeStyle = innerStroke;
+      c.stroke();
+    }
 
     var labelSize = opt.size || Math.min(34, h * 0.40);
     var cy = y + offset + h / 2;

@@ -62,8 +62,20 @@ for (let i = 0; i < 8; i++) {
   XY.ui.end();
 }
 
+function dirBytes(p) {
+  if (!fs.existsSync(p)) return 0;
+  let total = 0;
+  for (const name of fs.readdirSync(p)) {
+    const fp = path.join(p, name);
+    const st = fs.statSync(fp);
+    total += st.isDirectory() ? dirBytes(fp) : st.size;
+  }
+  return total;
+}
+
 const sizeKB = (fs.statSync(BUNDLE).size / 1024).toFixed(1);
-console.log('✓ dist/game.js 可加载，单文件 ' + sizeKB + ' KB');
+const totalKB = (dirBytes(path.join(ROOT, 'dist')) / 1024).toFixed(1);
+console.log('✓ dist/game.js 可加载，单文件 ' + sizeKB + ' KB（主包总计含美术 ' + totalKB + ' KB / 4096 KB 上限）');
 console.log('  当前场景: ' + (XY.engine.top().constructor === Object ? 'title?' : 'ok') + ' / 绘制调用 ' + ops.length);
 console.log('  模块: 卡牌 ' + Object.keys(XY.cards.DB).length +
   ' / 妖物 ' + Object.keys(XY.enemies.DB).length +
@@ -71,7 +83,7 @@ console.log('  模块: 卡牌 ' + Object.keys(XY.cards.DB).length +
   ' / 事件 ' + Object.keys(XY.events.DB).length);
 
 /* 主包 4MB 检查 */
-if (parseFloat(sizeKB) > 4096) {
+if (parseFloat(totalKB) > 4096) {
   console.error('✗ 超过抖音小游戏主包 4MB 限制');
   process.exit(1);
 }
