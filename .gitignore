@@ -1,0 +1,45 @@
+﻿# 构建产物
+dist/
+
+# 抓帧中间产物（体积大，可重新生成）
+tools/frames/
+tools/shots/
+
+# 依赖
+node_modules/
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+# >>> Comet managed project state >>>
+!/.comet/
+/.comet/*
+!/.comet/config.yaml
+.comet-archive-staging/
+.*.comet-archive-cas-*
+.*.comet-runtime-migration.json*
+.*.comet-runtime-source-*
+.*.comet-runtime-stage-*
+**/comet/changes/*/runtime
+**/comet/archive/*/runtime
+**/.comet/run-state.json
+**/.comet/pending-action.json
+**/.comet/trajectory.jsonl
+**/.comet/context.md
+**/.comet/artifacts.json
+**/.comet/checkpoint.json
+**/.comet/skill-snapshots
+**/.comet/checks
+**/.comet/coordination.json
+**/.comet/subagent-progress.md
+.comet-state.lock
+.comet-state-transaction.json
+# <<< Comet managed project state <<<
+
+# 本地 Agent 与工作流文件
+.dsh/
+.comet/
+AGENTS.md
+AGENTS.local.md
+docs/comet/

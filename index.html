@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>西游·八十一难 — 原型</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #0b0913; overflow: hidden;
+               -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 4px; text-align: center; color: rgba(246,239,227,.25);
+          font: 12px/1.4 system-ui, sans-serif; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="game"></canvas></div>
+<div id="hint">原型 v0.1 · 浏览器调试版（抖音小游戏请用 dist/）</div>
+<script src="src/platform.js"></script>
+<script src="src/core/util.js"></script>
+<script src="src/core/tween.js"></script>
+<script src="src/core/audio.js"></script>
+<script src="src/core/draw.js"></script>
+<script src="src/core/ui.js"></script>
+<script src="src/core/engine.js"></script>
+<script src="src/data/keywords.js"></script>
+<script src="src/data/cards.js"></script>
+<script src="src/data/characters.js"></script>
+<script src="src/data/relics.js"></script>
+<script src="src/data/enemies.js"></script>
+<script src="src/data/events.js"></script>
+<script src="src/battle.js"></script>
+<script src="src/run.js"></script>
+<script src="src/growth.js"></script>
+<script src="src/view/cardview.js"></script>
+<script src="src/scenes/menu.js"></script>
+<script src="src/scenes/map.js"></script>
+<script src="src/scenes/battle.js"></script>
+<script src="src/scenes/screens.js"></script>
+<script src="src/main.js"></script>
+<script>XY.main();</script>
+</body>
+</html>
