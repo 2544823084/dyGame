@@ -1,0 +1,5 @@
+docs/*
+.comet/*
+dist/*
+.dsh/*
+tools/*
