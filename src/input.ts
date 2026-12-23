@@ -2,7 +2,7 @@ import { platform as host, type PointerData, type PointerPhase, type KeyPhase } 
 import type { Game, Point, Player } from './game.js';
 import type { Scene } from './render.js';
 import type { Interface } from './interface.js';
-import { arenaProjection } from './projection.js';
+import { arenaProjection, controlsBelow, worldAngle } from './projection.js';
 
 // Shared hit regions: both the HUD and touch dispatch use these logical positions.
 export interface Control extends Point {
@@ -18,6 +18,23 @@ export function controls(r: Scene, g: Game) {
     y,
     r: radius,
   });
+  if (controlsBelow(r, g)) {
+    // Keep contextual items between the movement and combat clusters.
+    // Pickup and cancel are mutually exclusive during a throw.
+    const middle = (l + edge - 260) / 2;
+    const pick = spot(middle + 104, y - 71, 54);
+    return {
+      joy: spot(l + 128, y - 123, 99),
+      main: spot(edge - 127, y - 124, 85),
+      melee: spot(edge - 291, y - 181, 51),
+      dodge: spot(edge - 291, y - 58, 51),
+      skill: spot(edge - 426, y - 123, 60),
+      artifact: spot(middle, y - 184, 58),
+      drop: spot(middle - 104, y - 71, 58),
+      pick,
+      cancel: pick,
+    };
+  }
   // Use the two gutters so neither thumb covers a corner of the arena.
   const right = edge - 123;
   return {
@@ -157,21 +174,19 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
       if (p.mouse) aim(p, h);
       if (g.chargePointer?.id === id && h.charge && !p.mouse) {
         const { dx, dy } = vector(p, g.chargePointer);
-        if (Math.hypot(dx, dy) > 15) h.charge.angle = Math.atan2(dy, dx);
+        if (Math.hypot(dx, dy) > 15) h.charge.angle = worldAngle(dx, dy);
         h.charge.cancel = near(p, L.cancel);
       }
       if (g.lookPointer?.id === id && !h.action) {
         const { dx, dy } = vector(p, g.lookPointer);
         if (Math.hypot(dx, dy) > 16) {
-          h.angle = Math.atan2(dy, dx);
+          h.angle = worldAngle(dx, dy);
           h.manualAim = 1.2;
         }
       }
-      if (g.skillPointer?.id === id) {
-        const { dx, dy } = vector(arenaProjection(r, g).world(p), h),
-          k = Math.min(1, 10 / (Math.hypot(dx, dy) || 1));
-        g.skillPointer.target = { x: h.x + dx * k, y: h.y + dy * k };
-      }
+      // Keep the actual aim point. Preview and release clamp range from the
+      // fighter's current position, which can change during a drag.
+      if (g.skillPointer?.id === id) g.skillPointer.target = arenaProjection(r, g).world(p);
     }
   }
   function key(type: KeyPhase, k: string, repeat: boolean) {

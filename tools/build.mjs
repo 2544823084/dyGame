@@ -26,10 +26,11 @@ const options = {
   outfile: 'dist/web/game.js',
   plugins: [staticShaders],
 };
-// The original atlas and paintings are only needed by the legacy art tools.
+// Only the three rendered pages and local sound effects ship with the game.
 const assets = (await readdir('assets/sfx'))
   .filter((name) => name.endsWith('.mp3'))
   .map((name) => 'assets/sfx/' + name);
+assets.push('assets/heroes.png', 'assets/lagoon.jpg', 'assets/beach.jpg');
 
 async function copyAssets(dest) {
   await mkdir(dest + '/assets/sfx', { recursive: true });
@@ -59,7 +60,8 @@ if (process.argv.includes('--serve')) {
 
   const embedded = {};
   for (const path of assets) {
-    embedded[path] = 'data:audio/mpeg;base64,' + await readFile(path, 'base64');
+    const mime = path.endsWith('.mp3') ? 'audio/mpeg' : path.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    embedded[path] = 'data:' + mime + ';base64,' + await readFile(path, 'base64');
   }
   const script = 'globalThis.__embeddedGameAssets=' + JSON.stringify(embedded) + ';\n' +
     await readFile(options.outfile, 'utf8');

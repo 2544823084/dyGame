@@ -38,6 +38,8 @@ export interface ImageOptions {
   anchorY?: number;
   alpha?: number;
   rotation?: number;
+  /** Project an already rotated floor sprite onto the inclined board. */
+  depthScale?: number;
   flipX?: boolean;
   flipY?: boolean;
   add?: boolean;
@@ -219,8 +221,19 @@ export class Scene {
       } else if (sprite.filters) sprite.filters = null;
       sprite.position.set(x, y);
       sprite.anchor.set(ax, ay);
-      sprite.scale.set((opt.flipX ? -w : w) / asset.w, (opt.flipY ? -h : h) / asset.h);
-      sprite.rotation = rot;
+      const sx = (opt.flipX ? -w : w) / asset.w, sy = (opt.flipY ? -h : h) / asset.h;
+      if (opt.depthScale) {
+        // Decompose scale(1,depth) * rotate(angle) into Pixi's two axis
+        // directions. Rotating an already flattened arc would miss its hitbox.
+        const c = Math.cos(rot), s = Math.sin(rot), k = opt.depthScale;
+        sprite.rotation = Math.atan2(s * k, c);
+        sprite.skew.x = sprite.rotation - Math.atan2(s, c * k);
+        sprite.scale.set(sx * Math.hypot(c, s * k), sy * Math.hypot(s, c * k));
+      } else {
+        sprite.skew.x = 0;
+        sprite.rotation = rot;
+        sprite.scale.set(sx, sy);
+      }
       sprite.tint = opt.tint ?? 0xffffff;
       sprite.alpha = alpha;
       sprite.blendMode = opt.add ? BLEND_MODES.ADD : BLEND_MODES.NORMAL;
@@ -229,6 +242,7 @@ export class Scene {
       c.save();
       c.globalAlpha = alpha;
       c.translate(x, y);
+      if (opt.depthScale) c.scale(1, opt.depthScale);
       if (rot) c.rotate(rot);
       if (opt.flipX || opt.flipY) c.scale(opt.flipX ? -1 : 1, opt.flipY ? -1 : 1);
       if (opt.add) c.globalCompositeOperation = 'lighter';

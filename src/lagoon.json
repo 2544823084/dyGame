@@ -1,0 +1,16 @@
+{
+  "width": 102, "height": 60, "wing": 37.5,
+  "lanes": [-21, 0, 21], "bridgeHalf": 3,
+  "innerWall": { "x": 8.25, "width": 1.2, "length": 7 },
+  "outerWall": { "x": 16.5, "y": 11, "width": 1.2, "length": 6.5 },
+  "cover": [
+    { "model": "tree", "x": 44.25, "y": 10.5, "size": 3.8 },
+    { "model": "palm", "x": 11, "y": 20, "size": 3 },
+    { "model": "rocks", "x": 24.5, "y": 8.5, "size": 2.8 }
+  ],
+  "boosts": [
+    { "x": 25.5, "y": 21, "radius": 2.3 },
+    { "x": 0, "y": 22, "radius": 2.3 }
+  ],
+  "cameraWidth": 144, "cameraHeight": 81, "depthScale": 0.8
+}

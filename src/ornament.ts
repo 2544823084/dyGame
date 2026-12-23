@@ -203,7 +203,7 @@ function roundBox(c: Context, x: number, y: number, w: number, h: number, radius
   if (outline) { c.strokeStyle = outline; c.lineWidth = line; c.stroke(); }
 }
 
-function oval(c: Context, x: number, y: number, rx: number, ry: number, fill: string) {
+function oval(c: Context, x: number, y: number, rx: number, ry: number, fill: Context['fillStyle']) {
   c.save();
   c.translate(x, y);
   c.scale(rx, ry);
@@ -211,144 +211,6 @@ function oval(c: Context, x: number, y: number, rx: number, ry: number, fill: st
   c.restore();
 }
 
-function palm(c: Context, x: number, y: number, scale: number, flip = false) {
-  c.save();
-  c.translate(x, y);
-  c.scale(flip ? -scale : scale, scale);
-  // Bent, banded trunk with a crown of notched tropical leaves.
-  c.beginPath();
-  c.moveTo(-28, 0);
-  c.quadraticCurveTo(-15, -154, 89, -241);
-  c.lineTo(101, -224);
-  c.quadraticCurveTo(26, -134, 34, 0);
-  c.fillStyle = '#be7550';
-  c.fill();
-  for (let j = 0; j < 9; j++) {
-    const u = j / 9;
-    const px = 93 * u * u, py = -224 * u;
-    oval(c, px, py, 30 - 16 * u, 8 - 2 * u, '#98584a');
-  }
-  c.translate(94, -228);
-  for (const [angle, length, col] of [[-0.7, 135, '#168b76'], [0.24, 138, '#11b88d'],
-    [0.84, 114, '#119474'], [1.85, 128, '#128b71'], [2.6, 142, '#11b890'], [3.48, 132, '#32c586']] as const) {
-    c.save();
-    c.rotate(angle);
-    c.scale(length / 130, length / 130);
-    c.beginPath();
-    c.moveTo(-8, 0);
-    c.quadraticCurveTo(58, -76, 130, 9);
-    c.quadraticCurveTo(101, 2, 91, 6);
-    for (const q of [83, 55, 27]) {
-      c.lineTo(q, -9);
-      c.lineTo(q + 1, 10);
-      c.lineTo(q - 19, 14);
-    }
-    c.fillStyle = col;
-    c.fill();
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.quadraticCurveTo(49, -50, 121, 4);
-    c.quadraticCurveTo(51, -25, 0, 0);
-    c.fillStyle = '#a5ed52';
-    c.fill();
-    c.restore();
-  }
-  for (const [a, b] of [[-16, 14], [14, 19], [1, -4]]) {
-    orb(c, a, b, 16, '#844838');
-    orb(c, a - 4, b - 4, 11, '#ba7241');
-  }
-  c.restore();
-}
-
-function landscape(c: Context) {
-  c.fillStyle = gradient(c, 397, ['#35bafe', '#7ddffe', '#e2fcff']);
-  c.fillRect(0, 0, 1800, 410);
-  // Soft sunburst, cumulus banks and distant green islets.
-  for (let i = 0; i < 28; i++) {
-    const a = i * 2 * pi / 28;
-    path(c, [900, 300, 900 + Math.cos(a) * 1100, 300 + Math.sin(a) * 1100,
-      900 + Math.cos(a + 0.104) * 1100, 300 + Math.sin(a + 0.104) * 1100], 'rgba(255,255,255,.085)');
-  }
-  for (let i = 0; i < 26; i++) {
-    const x = i * 79 - 72;
-    oval(c, x, 390, 132, 48 + (i * 161 % 90), '#ecffff');
-  }
-  for (const [x, y, w] of [[29, 399, 260], [1603, 399, 215], [1052, 397, 130], [645, 397, 84]]) {
-    oval(c, x, y, w, w * .35, '#69d7bd');
-    oval(c, x + w * .5, y, w * .72, w * .25, '#41bfaa');
-  }
-  c.fillStyle = gradient(c, 600, ['#0597da', '#16bcde', '#1fd9dc', '#a6ffdb']);
-  c.fillRect(0, 395, 1800, 236);
-  for (let i = 0; i < 94; i++) {
-    const x = (i * 263) % 1800, y = (i * 83) % 160 + 399;
-    oval(c, x, y, 9 + (i * 19) % 58, 1 + i % 3, i % 2 ? '#82ffed' : '#44f4eb');
-  }
-  for (const side of [false, true]) {
-    c.save();
-    if (side) { c.translate(1800, 0); c.scale(-1, 1); }
-    oval(c, 54, 452, 233, 16, '#e5fffb');
-    oval(c, 54, 441, 217, 26, '#ffcf7a');
-    palm(c, 150, 427, .50, true);
-    palm(c, 74, 431, .84);
-    c.restore();
-  }
-  const sand = c.createLinearGradient(0, 516, 0, 900);
-  sand.addColorStop(0, '#fff2b9');
-  sand.addColorStop(1, '#ffbf6d');
-  for (const [y, fill] of [[496, '#fffdf1'], [515, sand]] as const) {
-    c.beginPath();
-    c.moveTo(0, 900);
-    c.lineTo(0, y + 65);
-    c.bezierCurveTo(568, y - 59, 1244, y - 6, 1800, y + 48);
-    c.lineTo(1800, 900);
-    c.fillStyle = fill;
-    c.fill();
-  }
-  for (let i = 0; i < 180; i++) {
-    const x = (i * 317) % 1800, y = 568 + i * 181 % 345;
-    oval(c, x, y, i % 8 + 2, i % 3 + 1, i % 3 ? '#ffe9a6' : '#e9a25b');
-  }
-}
-
-// A reusable foreground cluster frames the beach without stretching on tablets.
-function foliage(c: Context) {
-  c.translate(18, 325);
-  for (let i = 0; i < 14; i++) {
-    c.save();
-    c.translate((i * 79) % 261, -((i * 81) % 70));
-    c.rotate(0.25 + (i * .8 % 1.45));
-    const h = 212 + i % 4 * 18 - i * 5;
-    c.scale(h / 245, h / 245);
-    c.beginPath();
-    c.moveTo(-16, 0);
-    c.bezierCurveTo(-102, -82, -61, -179, 6, -246);
-    c.bezierCurveTo(78, -101, 64, -82, 0, 0);
-    c.fillStyle = ['#08898c', '#17bb91', '#17a476'][i % 3];
-    c.fill();
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.quadraticCurveTo(-24, -166, 6, -246);
-    c.quadraticCurveTo(-108, -101, 0, 0);
-    c.fillStyle = ['#32c393', '#85db4b', '#46ce78'][i % 3];
-    c.fill();
-    c.restore();
-  }
-  for (const [x, y, s] of [[24, -122, 1.1], [206, -70, .7], [96, -47, .76]]) {
-    c.save();
-    c.translate(x, y);
-    c.scale(s, s);
-    for (let j = 0; j < 5; j++) {
-      c.rotate(pi * .4);
-      oval(c, 0, -27, 22, 27, '#ff5b66');
-      oval(c, -5, -36, 13, 11, '#ff8d83');
-    }
-    orb(c, 0, 0, 17, '#ffcf38');
-    orb(c, -4, -5, 7, '#fff094');
-    c.restore();
-  }
-}
-
-// Several paint passes create a continuous sticker border behind the bouncing letters.
 function logo(c: Context) {
   c.font = '900 193px sans-serif';
   c.textBaseline = 'middle';
@@ -385,16 +247,7 @@ function logo(c: Context) {
 }
 
 export function initArt(r: Scene) {
-  r.paint('lobby:beach', 1800, 900, landscape);
-  r.paint('lobby:flowers', 505, 328, foliage);
   r.paint('lobby:logo', 822, 290, logo);
-  r.paint('lobby:cloud', 420, 152, (c) => {
-    for (const [x, y, rad] of [[53, 90, 43], [126, 65, 57], [193, 85, 42], [248, 93, 39], [308, 102, 27]]) {
-      orb(c, x, y, rad, '#ffffff');
-    }
-    roundBox(c, 2, 105, 412, 32, 16, '#ffffff');
-    roundBox(c, 48, 122, 308, 16, 8, '#d0f8ff');
-  });
   r.paint('lobby:flags', 450, 184, (c) => {
     c.lineCap = 'round';
     for (let i = 0; i < 8; i++) {
@@ -413,17 +266,27 @@ export function initArt(r: Scene) {
     c.strokeStyle = '#fff';
     c.stroke();
   });
-  r.paint('lobby:shadow', 312, 80, (c) => {
-    oval(c, 156, 40, 154, 39, '#84402f');
+  r.paint('lobby:shadow', 384, 96, (c) => {
+    c.scale(4, 1);
+    const fade = c.createRadialGradient(48,48,0,48,48,48);
+    fade.addColorStop(0, 'rgba(73,40,34,.88)');
+    fade.addColorStop(.7, 'rgba(73,40,34,.52)');
+    fade.addColorStop(1, 'rgba(76,42,37,0)');
+    c.fillStyle = fade;
+    c.fillRect(0,0,96,96);
   });
   for (let i = 0; i < 4; i++) {
-    r.paint('lobby:stage' + i, 320, 114, (c) => {
-      oval(c, 160, 67, 159, 47, ink);
-      oval(c, 160, 60, 152, 45, ['#f19530', '#e14b59', '#2299be', '#8758c7'][i]);
-      oval(c, 160, 45, 159, 45, ink);
-      oval(c, 160, 45, 152, 39, ivory);
-      oval(c, 160, 45, 144, 34, accents[i]);
-      oval(c, 160, 46, 100, 20, '#1734552a');
+    r.paint('lobby:stage' + i, 640, 228, (c) => {
+      c.scale(2, 2);
+      const base = ['#d2711d', '#b32847', '#09799f', '#6632b4'][i];
+      const tint = accents[i];
+      const bevel = gradient(c, 320, [base, tint, '#fff5dc', tint, base, base, tint], true);
+      oval(c, 160, 67, 159, 46, base);
+      for (let y = 64; y >= 46; y -= 2) oval(c, 160, y, 159, 46, bevel);
+      oval(c, 160, 46, 159, 46, gradient(c, 92, ['#fffdeb', '#b3babf', '#fffeed']));
+      oval(c, 160, 44, 156, 43, ivory);
+      oval(c, 160, 44, 144, 38, gradient(c, 82, [base, tint, tint, '#fffde0']));
+      oval(c, 160, 45, 137, 33, gradient(c, 78, [tint, '#fff6d9', tint]));
     });
   }
   r.paint('lobby:burst', 512, 512, (c) => {

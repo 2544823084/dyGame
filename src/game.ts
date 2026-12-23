@@ -1,3 +1,4 @@
+import { worldAngle, worldMovement } from './projection.js';
 import { battlefield } from './battlefield.js';
 import type {
   Artifact,
@@ -277,7 +278,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
   }
   function safePoint(x: number, y: number) {
     if (!blocked(x, y, 0.3)) return { x, y };
-    for (let r = 0.5; r < 5; r += 0.5)
+    for (let r = 0.5; r <= (map.wing - map.height / 2) / 2 + 1; r += 0.5)
       for (let a = 0; a < TAU; a += Math.PI / 8) {
         const nx = x + Math.cos(a) * r,
           ny = y + Math.sin(a) * r;
@@ -371,7 +372,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     phantoms = [];
     // 两个对角桥头各放一件法宝，不与任何初始出生点重合。
     artifacts = map.itemSpawns
-      .filter(([x, y]) => x * y < 0)
+      .filter(([x, y]) => Math.abs(x) > map.wing && x * y < 0)
       .map(([x, y]) => ({ x, y, type: '葫芦', name: '紫金葫芦' }));
     thunders = [];
     zones = [];
@@ -815,6 +816,11 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     cancelCharge(p);
     sound('dodge');
   }
+  function thunderTarget(p: Player, target: Point | null) {
+    const dx = target ? target.x - p.x : 0, dy = target ? target.y - p.y : 0;
+    const scale = 10 / Math.max(10, Math.hypot(dx, dy));
+    return { x: p.x + dx * scale, y: p.y + dy * scale, r: 3 };
+  }
   function trySkill(p: Player, target: Point | null = null) {
     if (!canAct(p) || p.skillCd > 0) return;
     p.events.skill = roundT;
@@ -837,15 +843,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     else if (p.char === 2) p.buff = 3;
     else {
       p.buff = 4;
-      const d = target ? Math.min(10, Math.hypot(target.x - p.x, target.y - p.y)) : 0,
-        a = target ? Math.atan2(target.y - p.y, target.x - p.x) : p.angle;
-      thunders.push({
-        owner: p.id,
-        x: p.x + Math.cos(a) * d,
-        y: p.y + Math.sin(a) * d,
-        t: 0.8,
-        r: 3,
-      });
+      thunders.push({ owner: p.id, ...thunderTarget(p, target), t: 0.8 });
     }
     sound('skill');
     if (p.id === 0)
@@ -1277,15 +1275,16 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     const ax = (keys.arrowright ? 1 : 0) - (keys.arrowleft ? 1 : 0),
       ay = (keys.arrowdown ? 1 : 0) - (keys.arrowup ? 1 : 0);
     if (ax || ay) {
-      p.angle = Math.atan2(ay, ax);
+      p.angle = worldAngle(ax, ay);
       if (p.charge) p.charge.angle = p.angle;
       p.manualAim = 0.2;
     } else if (p.charge && chargePointer?.mouse) {
       const dx = chargePointer.x - p.x, dy = chargePointer.y - p.y;
       if (Math.hypot(dx, dy) > 0.1) p.angle = p.charge.angle = Math.atan2(dy, dx);
     }
-    p.moveX = x;
-    p.moveY = y;
+    const move = worldMovement(x, y);
+    p.moveX = move.x;
+    p.moveY = move.y;
   }
   function meleeAttack(p: Player, a: MeleeAction) {
     const range = a.armed ? (p.char === 2 ? 3 : 2.5) : 1.2,
@@ -1682,7 +1681,10 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
             type,
             name: type === '葫芦' ? '紫金葫芦' : type,
           });
-          if (roundT < 35) notify('法宝已在侧翼刷新', '#d1bee9', 2);
+          if (roundT < 35) {
+            const route = Math.abs(s[0]) > map.wing ? (s[0] < 0 ? '左岛' : '右岛') : (s[1] < 0 ? '上路' : '下路');
+            notify(route + '出现了' + type, '#d1bee9', 2);
+          }
         }
       }
     }
@@ -1986,6 +1988,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     tryMelee,
     tryDodge,
     trySkill,
+    thunderTarget,
     tryPickup,
     tryArtifact,
     canParry,

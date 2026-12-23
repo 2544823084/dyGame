@@ -1,36 +1,50 @@
+import layout from './lagoon.json';
 import type { Wall } from './game-types.js';
 
-// 晴浪三岛。中央方台、两座侧台和六座桥共用这套几何，单位为米。
+// The model is built at four-player scale. All five sizes share the same
+// orthographic render, so collision bounds and landmarks scale together.
 export function battlefield(count: number) {
-  const [width, height] = [[66, 36], [70, 38], [74, 40], [80, 44], [90, 50]][count - 2];
-  const half = height / 2;
-  const span = Math.round(height * 0.15);
-  const wing = half + span;
+  const height = [52, 56, 60, 64, 70][count - 2];
+  const k = height / layout.height;
+  const width = layout.width * height / layout.height, half = height / 2;
+  const wing = layout.wing * k;
   const flank = (wing + width / 2) / 2;
-  const lane = Math.round(height * 0.35);
-  const bridgeHalf = 2.5;
-  const bridges = [-lane, 0, lane];
+  const bridgeHalf = layout.bridgeHalf * k;
+  const bridges = layout.lanes.map((y) => y * k);
+  const lane = bridges[2];
   const gaps: Wall[] = [];
   const walls: Wall[] = [];
   const pads = [];
   const itemSpawns = [];
+  const inner = layout.innerWall, outer = layout.outerWall;
   for (const side of [-1, 1] as const) {
-    // 玩家只能过桥，飞行中的神兵可以横穿海面。
     let start = -half;
     for (const end of [...bridges.map((y) => y - bridgeHalf), half]) {
-      gaps.push({ x: side < 0 ? -wing : half, y: start, w: span, h: end - start });
+      gaps.push({ x: side < 0 ? -wing : half, y: start, w: wing - half, h: end - start });
       start = end + 2 * bridgeHalf;
     }
-    // 内墙朝中场反弹，外墙朝侧路反弹，两道墙交错留出斜穿通道。
-    walls.push({ x: side < 0 ? -7.95 : 7.65, y: -3, w: 0.3, h: 6, gold: side < 0 ? 1 : -1 });
+    walls.push({
+      x: (side * inner.x - inner.width / 2) * k, y: -inner.length / 2 * k,
+      w: inner.width * k, h: inner.length * k, gold: side < 0 ? 1 : -1,
+    });
     for (const sign of [-1, 1]) {
-      const y = sign * lane / 2;
-      walls.push({ x: side * 12.4 - 0.35, y: y - 2.5, w: 0.7, h: 5, gold: side });
-      walls.push({ x: flank * side - 1.6, y: y - 1.6, w: 3.2, h: 3.2 });
-      pads.push({ x: side * (half - 4), y: sign * lane, r: 2.15 });
+      walls.push({
+        x: (side * outer.x - outer.width / 2) * k, y: (sign * outer.y - outer.length / 2) * k,
+        w: outer.width * k, h: outer.length * k, gold: side,
+      });
+      for (const cover of layout.cover) {
+        const w = cover.size * k;
+        walls.push({ x: side * cover.x * k - w / 2, y: sign * cover.y * k - w / 2, w, h: w });
+      }
+      for (const pad of layout.boosts) {
+        if (pad.x === 0 && side < 0) continue;
+        pads.push({ x: side * pad.x * k, y: sign * pad.y * k, r: pad.radius * k });
+      }
       itemSpawns.push([side * flank, sign * lane]);
     }
     itemSpawns.push([side * flank, 0]);
+    // The long routes behind the palm trees also get mid-round pickups.
+    itemSpawns.push([side * 17 * k, 26 * k], [side * 17 * k, -26 * k]);
   }
   const spawns = [
     [0, 10], [0, -10], [-flank, 0], [flank, 0], [-flank, -lane], [flank, lane],

@@ -5,3 +5,4 @@ dist/*
 tools/*
 !tools/build.mjs
 node_modules/
+art/__pycache__/

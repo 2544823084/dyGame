@@ -10,11 +10,28 @@ import { Interface } from './interface.js';
 import { bind, controls } from './input.js';
 import { hud } from './hud.js';
 
-function boot() {
+async function boot() {
   const r = new Scene(),
     g = createGame(platform),
     ui = new Interface(r, g);
-  // Portraits, terrain and interface art are drawn locally, with no image fetches.
+  // The same three baked texture pages load from disk or the offline HTML.
+  r.begin();
+  r.rect(0, 0, r.w, r.h, '#16bcca');
+  r.text('晴浪三岛', r.w / 2, 429, 46, '#fff7d0', { weight: 'bold', stroke: '#173455' });
+  r.text('准备登岛…', r.w / 2, 498, 24, '#ffffff');
+  r.end();
+  try {
+    await Promise.all([
+      r.load('dolls', 'heroes.png'),
+      r.load('lagoon', 'lagoon.jpg'),
+      r.load('lobby:beach', 'beach.jpg'),
+    ]);
+  } catch (error) {
+    r.begin();
+    r.text('场景加载失败，请检查资源包', r.w / 2, 445, 28);
+    r.end();
+    throw error;
+  }
   initMascots(r);
   initArt(r);
 
@@ -92,4 +109,4 @@ function boot() {
   Object.assign(globalThis, { __fengshen: api });
   platform.frame(loop);
 }
-boot();
+boot().catch((error) => console.error(error));

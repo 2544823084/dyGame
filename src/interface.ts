@@ -110,18 +110,10 @@ export class Interface {
     const { r, g } = this;
     const t = g.globalT;
     r.image('lobby:beach', r.w / 2, 450, r.w, 900);
-    for (let k = 0; k < 7; k++) {
-      const px = ((k * 369 + t * (7 + k)) % (r.w + 480)) - 240;
-      const w = 145 + (k * 73 % 232);
-      r.image('lobby:cloud', px, 83 + (k * 97 % 131), w, .36 * w, { alpha: .85 });
-    }
     for (const side of [-1, 1]) {
       const x = side === -1 ? 0 : r.w;
       const w = Math.min(460, r.w * .25);
       r.image('lobby:flags', x + side * -.5 * w, 59, w, w * .41, { flipX: side > 0 });
-      r.image('lobby:flowers', x - side * w * .45, 900, w, w * .65, {
-        anchorY: 1, flipX: side > 0,
-      });
     }
     for (let k = 0; k < 28; k++) {
       const x = ((k * 597) % r.w), y = 397 + (k * 47 % 120);
@@ -180,8 +172,9 @@ export class Interface {
           alpha: .8, rotation: .08 * Math.sin(t * 1.6),
         });
       }
-      r.image('lobby:shadow', x, stageY + 48, gapX * .89, 55, { alpha: .23 });
+      r.image('lobby:shadow', x + gapX * .065, stageY + 38, gapX * 1.15, 85 * scale, { alpha: .77 });
       r.image('lobby:stage' + j, x, y + 10, gapX * .9, 98 * scale);
+      r.image('lobby:shadow', x + 8, y + 3, gapX * .67, 45 * scale, { alpha: .69 });
       const cheer = on && this.fade < 1;
       const hop = cheer ? Math.sin(this.fade * Math.PI) : 0;
       r.image((cheer ? 'cheer' : 'mascot') + j, x, cy - 18 * hop, diameter, diameter, {
@@ -349,6 +342,7 @@ export class Interface {
       const casting = name === 'charge' || name === 'skill' || name === 'parry' || name === 'recall';
       r.image('lobby:burst', cx, cy, 395, 395, { rotation: t * .19 });
       r.image('lobby:stage' + g.selected, cx, cy + 125, 259, 74);
+      r.image('lobby:shadow', cx, cy + 119, 176, 40, { alpha: .59 });
       if (casting) drawAura(r, cx, cy, 354, t, tint, 0.88, name === 'recall');
       for (let i = 0; i < 14; i++) {
         const k = (i * 0.61 + t * 0.38) % 1;
@@ -488,6 +482,7 @@ export class Interface {
       const size = Math.min(530, r.right - x - 432);
       r.image('lobby:burst', heroX, 393, size * 1.4, size * 1.4, { rotation: g.globalT * .23 });
       r.image('lobby:stage' + winner.char, heroX, 588, size * .93, size * .29);
+      r.image('lobby:shadow', heroX, 576, size * .62, size * .11, { alpha: .72 });
       r.image('mascot' + winner.char, heroX, 583 - size * .42 + Math.sin(g.globalT * 3) * 10, size, size);
       panel(r, heroX, 707, 304, 80);
       glyph(r, 'trophy', heroX - 107, 702, 50, { tint: 0xffdd34 });

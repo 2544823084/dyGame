@@ -175,7 +175,8 @@ test('瞄准预览与实际射程一致，含金面反弹、哪吒弧线与衰�
 test('非金面碰撞后正常返回，不重复检测离开的墙面', () => {
   const g = practice(4);
   const p = g.players[0];
-  Object.assign(p, { x: 10, y: 0 });
+  const wall = g.map.walls.find((w) => w.gold === -1 && w.x > 0);
+  Object.assign(p, { x: wall.x + wall.w + 2, y: 0 });
   g.launch(p, Math.PI, 1.5);
   g.step(0.15);
   assert.equal(g.ownW(p).state, 'return');
@@ -389,13 +390,39 @@ test('2–6 人全图始终落在安全区内，换人观战、移动和转向�
   }
 });
 
+test('扩建后各人数的可走面积、外圈法宝路线和宽水道掉落点', () => {
+  // 上一版各档扣除水道和掩体后的面积，单位为平方米。
+  const previous = [2107.44, 2325.44, 2601.44, 3055.44, 3881.44];
+  for (let count = 2; count <= 6; count++) {
+    const g = practice(count);
+    const { width, height, wing, walls, gaps, pads, itemSpawns } = g.map;
+    const occupied = [...walls, ...gaps].reduce((area, o) => area + o.w * o.h, 0);
+    assert.ok(width * height - occupied > 1.8 * previous[count - 2]);
+    assert.equal(pads.length, 6);
+    assert.equal(g.artifacts.length, 2);
+    for (const [x, y] of itemSpawns) assert.ok(!g.blocked(x, y, 0.5));
+    const outer = itemSpawns.filter(([x]) => Math.abs(x) < wing);
+    assert.equal(outer.length, 4);
+    for (const [x, y] of outer) {
+      assert.ok(Math.abs(y) > Math.max(...g.map.bridges));
+      for (let i = 0; i <= 40; i++) assert.ok(!g.blocked(x * i / 40, y));
+    }
+    for (const gap of gaps) {
+      const x = gap.x + gap.w / 2, y = gap.y + gap.h / 2;
+      const point = g.safePoint(x, y);
+      assert.ok(!g.blocked(point.x, point.y, 0.3));
+      assert.ok(Math.hypot(point.x - x, point.y - y) <= gap.w / 2 + 1);
+    }
+  }
+});
+
 test('背后、远处和墙后均可见，投掷仍受墙体阻挡', () => {
   const g = practice(6);
   for (const p of g.players)
     for (const q of g.players) assert.ok(g.visible(p, q));
   const [p, q] = g.players;
   Object.assign(p, { x: 6, y: 0, angle: Math.PI });
-  Object.assign(q, { x: 10, y: 0 });
+  Object.assign(q, { x: 12, y: 0 });
   assert.ok(g.visible(p, q) && !g.clearLine(p.x, p.y, q.x, q.y));
   g.launch(p, 0, 1.5);
   g.step(0.3);
@@ -434,7 +461,7 @@ test('三路桥面均能通行，青阵加速离开后失效', () => {
       g.keys[side > 0 ? 'd' : 'a'] = true;
       g.update(dt);
       close(p.vx * side, lane ? 7.5 : 5);
-      g.step(2);
+      g.step((g.map.wing - Math.abs(p.x) + 1) / 5);
       assert.ok(p.x * side > g.map.wing);
       close(p.vx * side, 5);
     }

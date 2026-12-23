@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { readFile } from 'node:fs/promises';
 import { createGame } from '../src/game.js';
 import { drawArena } from '../src/arena.js';
 import { initMascots } from '../src/mascots.js';
@@ -8,12 +9,24 @@ import { arenaProjection } from '../src/projection.js';
 
 // Rasterize the same paths used on the mini hosts. Fail on unpainted sprites,
 // which the real-time renderer intentionally skips without throwing.
-function artScene() {
-  const textures = new Map();
+async function artScene() {
+  const atlas = await loadImage('assets/heroes.png');
+  const board = await loadImage('assets/lagoon.jpg');
+  const textures = new Map([
+    ['dolls', { w: atlas.width, h: atlas.height, source: atlas }],
+    ['lagoon', board],
+  ]);
   const images = [];
   return {
     textures, images,
     w: 1600, h: 900, left: 0, top: 0, right: 1600, bottom: 900, touch: false,
+    region(key, page, x, y, w, h) {
+      const base = textures.get(page);
+      assert.ok(x >= 0 && y >= 0 && x + w <= base.w && y + h <= base.h, key);
+      const canvas = createCanvas(w, h);
+      canvas.getContext('2d').drawImage(base.source, x, y, w, h, 0, 0, w, h);
+      textures.set(key, canvas);
+    },
     paint(key, w, h, draw) {
       if (textures.has(key)) return;
       const canvas = createCanvas(w, h);
@@ -31,10 +44,10 @@ function artScene() {
   };
 }
 
-test('四位神将都有独立的头像和立绘，游戏内不依赖旧的角色图集', () => {
-  const scene = artScene();
+test('四位神将都有独立的头像和立绘，游戏内不依赖旧的角色图集', async () => {
+  const scene = await artScene();
   initMascots(scene);
-  for (const prefix of ['face', 'mascot', 'cheer']) {
+  for (const prefix of ['face', 'mascot', 'cheer', 'attack']) {
     const portraits = new Set();
     for (let i = 0; i < 4; i++) {
       const canvas = scene.textures.get(prefix + i);
@@ -48,9 +61,10 @@ test('四位神将都有独立的头像和立绘，游戏内不依赖旧的角�
   }
 });
 
-test('六人同屏时地形对齐投影，桥头相遇的神将不会被血条遮住', () => {
-  const scene = artScene();
+test('六人同屏时地形对齐投影，桥头相遇的神将不会被血条遮住', async () => {
+  const scene = await artScene();
   initMascots(scene);
+  const model = JSON.parse(await readFile('src/lagoon.json', 'utf8'));
   const g = createGame({ random: () => 0.5 });
   g.start(6, 'standard', 0);
   // Players 3 and 5 converge at the west end of the middle bridge.
@@ -62,18 +76,25 @@ test('六人同屏时地形对齐投影，桥头相遇的神将不会被血条�
     drawArena(scene, g);
     const { X, Y } = arenaProjection(scene, g);
     const byKey = (name) => scene.images.filter(({ key }) => key.startsWith(name));
-    const bridges = byKey('isle:deck');
-    assert.equal(bridges.length, g.map.bridges.length * 2);
+    const [board] = byKey('lagoon');
+    const close = (a,b) => assert.ok(Math.abs(a-b) < 1e-6);
+    const { width, height } = scene.textures.get('lagoon');
+    close(width / height, model.cameraWidth / model.cameraHeight);
+    // Compare all six bridge centres on the Blender plate with the actual
+    // projected crossings. Include vertical foreshortening exactly once.
     for (const side of [-1, 1]) {
-      const x = X(side * (g.map.wing + g.map.height / 2) / 2);
-      for (const y of g.map.bridges) {
-        assert.ok(bridges.some((b) => b.x === x && b.y === Y(y)));
-      }
+      const x = side * (g.map.wing + g.map.height / 2) / 2;
+      const modelX = side * (model.wing + model.height / 2) / 2;
+      close(X(x), board.x + modelX * board.w / model.cameraWidth);
+      model.lanes.forEach((y, index) => {
+        close(Y(g.map.bridges[index]), board.y + y * model.depthScale * board.h / model.cameraHeight);
+      });
     }
-    assert.equal(byKey('isle:boost').length, g.map.pads.length);
+    assert.equal(byKey('isle:ripple').length, 6);
+    assert.equal(byKey('arena:base').length, g.map.pads.length);
     assert.equal(byKey('arena:you').length, 1);
     assert.equal(byKey('arena:foe').length, 5);
-    const heads = byKey('hero:head');
+    const heads = byKey('face');
     assert.equal(heads.length, 6);
     for (const tag of [...byKey('arena:you'), ...byKey('arena:foe')]) {
       for (const head of heads) {

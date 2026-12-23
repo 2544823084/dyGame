@@ -1,6 +1,7 @@
 import { drawMascot } from './mascots.js';
-import { drawIslands, drawObstacle } from './islands.js';
+import { drawIslands } from './islands.js';
 import { arenaProjection } from './projection.js';
+import layout from './lagoon.json';
 import { samplePlayer } from './actors.js';
 import type { Scene } from './render.js';
 import type { Game, Player, Weapon, Point, Artifact, Thunder, Zone, Phantom } from './game.js';
@@ -17,6 +18,8 @@ interface ArenaView extends ReturnType<typeof arenaProjection> {
 }
 
 const TAU = Math.PI * 2;
+const depth = layout.depthScale;
+const screenAngle = (a: number) => Math.atan2(Math.sin(a) * depth, Math.cos(a));
 const { cos, sin, min, max, abs, hypot, atan2 } = Math;
 const colors = [0xffa22c, 0xff5167, 0x229bff, 0xab65fb];
 const limit = (n: number) => min(1, max(0, n));
@@ -51,21 +54,21 @@ function storm(v: ArenaView) {
   const radius = g.zone.radius * z;
   const half = radius * 1.28;
   const l = ox - half,
-    top = oy - half,
+    top = oy - half * depth,
     rt = ox + half,
-    b = oy + half;
+    b = oy + half * depth;
   // A single transparent disk and four cheap rectangles avoid masks or a
   // screen-sized render texture while the playable area collapses.
   if (top > 0) r.rect(0, 0, r.w, top, '#bb2928', 0.2);
   if (b < r.h) r.rect(0, b, r.w, r.h - b, '#bb2928', 0.2);
-  if (l > 0) r.rect(0, top, l, 2 * half, '#bb2928', 0.2);
-  if (rt < r.w) r.rect(rt, top, r.w - rt, 2 * half, '#bb2928', 0.2);
-  r.image('arena:storm', ox, oy, 2 * half, 2 * half);
+  if (l > 0) r.rect(0, top, l, b - top, '#bb2928', 0.2);
+  if (rt < r.w) r.rect(rt, top, r.w - rt, b - top, '#bb2928', 0.2);
+  r.image('arena:storm', ox, oy, 2 * half, b - top);
   const n = max(3, Math.floor(radius / 42));
   for (let i = 0; i < n; i++) {
     const a = (TAU * i) / n + t * 0.12,
       x = ox + radius * cos(a),
-      y = oy + radius * sin(a);
+      y = oy + radius * depth * sin(a);
     if (!onScreen(v, x, y, 90)) continue;
     const spark = 0.48 + 0.47 * sin(7 * t + i * 45);
     glow(r, x, y, 112, 112, 0xff671d, 0.45 * spark);
@@ -85,11 +88,10 @@ function lightning(v: ArenaView, q: Zone | Thunder, isCast: boolean) {
     d = q.r * z * 2;
   if (!onScreen(v, x, y, d)) return;
   const active = 'arm' in q ? (q.arm <= 0 ? 1 : 0.28) : limit(1 - q.t / 0.8);
-  r.image('arena:target', x, y, d * 1.06, d * 1.06, {
-    rotation: t * (isCast ? 2 : -1), alpha: 0.68 + 0.32 * active,
-  });
+  r.image('arena:target', x, y, d * 1.06, d * 1.06 * depth, { alpha: 0.68 + 0.32 * active });
   if (isCast) {
-    sigil(r, x, y, d * (0.03 + 1.09 * active), 0xffc9ff, -t, 0.8);
+    const size = d * (0.03 + 1.09 * active);
+    r.image('arena:sigil', x, y, size, size, { depthScale: depth, rotation: -t, alpha: .8 });
     if (q.t < 0.24) {
       if (r.gpu) drawBolt(r, x, y, t, 1.13 - q.t * 2.1);
       else r.image('arena:lightning', x, y - 230, 108, 460, { flipX: sin(t * 65) > 0 });
@@ -98,7 +100,7 @@ function lightning(v: ArenaView, q: Zone | Thunder, isCast: boolean) {
   } else {
     for (let i = 0; i < 3; i++) {
       const a = t * 3 + (i * TAU) / 3;
-      r.image('arena:lightning', x + d * 0.23 * cos(a), y + d * 0.23 * sin(a), 32, d * 0.43, {
+      r.image('arena:lightning', x + d * 0.23 * cos(a), y + d * 0.23 * depth * sin(a), 32, d * 0.43, {
         rotation: a + Math.PI / 2,
         alpha: active,
       });
@@ -181,7 +183,7 @@ function missile(v: ArenaView, w: Weapon | Phantom, ghost = false) {
       r.image('arena:spark', sx, sy, 23 * amt, 8 * amt, { rotation: a, alpha: k, tint, add: true });
     }
   }
-  r.image('arena:shadow', x, y + 19 * kSize, 63 * kSize, 28 * kSize, { alpha: strength });
+  r.image('arena:cast', x + 22 * kSize, y + 25 * kSize, 78 * kSize, 28 * kSize, { alpha: strength });
   if (!ghost && r.gpu && (returning || full || w.rally)) {
     drawAura(r, x, y, (full ? 179 : 147) * kSize, t, tint, full ? 1.04 : 0.87, returning);
   } else {
@@ -203,7 +205,7 @@ function swing(v: ArenaView, p: Player, x: number, y: number, alpha: number) {
   const tint = early ? 0xffe271 : colors[p.char];
   const brightness = early ? 0.73 : a.didAttack ? 1 - phase * 0.8 : 0.44;
   r.image('arena:arc' + arc, x, y, d, d, {
-    rotation: a.angle,
+    rotation: a.angle, depthScale: depth,
     add: true,
     tint,
     alpha: alpha * brightness,
@@ -211,7 +213,7 @@ function swing(v: ArenaView, p: Player, x: number, y: number, alpha: number) {
   if (a.didAttack) {
     const angle = a.angle + ((phase - 0.5) * arc * Math.PI) / 180;
     const px = x + distance * z * cos(angle),
-      py = y + distance * z * sin(angle);
+      py = y + distance * v.zy * sin(angle);
     glow(r, px, py, 78, 78, tint, alpha * (1 - phase));
     flare(r, px, py, 112, tint, alpha * (1 - phase), angle + Math.PI / 2);
   }
@@ -316,10 +318,12 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
   const pose = samplePlayer(g, p);
   const tint = colors[p.char];
   const k = v.scale;
-  const sy = y - 16 * k,
+  const sy = y - 36 * k,
     size = (ghost ? 102 : 112) * k;
-  r.image('arena:shadow', x + 5 * k, y + 29 * k, 86 * k, 32 * k, { alpha });
-  if (own) r.image('arena:player', x, y + 22 * k, 120 * k, 56 * k);
+  // Cast shadows fall to the lower right, matching the sun in art/lagoon.py.
+  r.image('arena:cast', x + 31 * k, y + 21 * k, 115 * k, 66 * k, { rotation: .51, alpha });
+  r.image('arena:shadow', x, y + 4 * k, 70 * k, 38 * k, { alpha });
+  if (own) r.image('arena:player', x, y + 3 * k, 112 * k, 73 * k);
   if (melee) swing(v, p, x, y, alpha);
   if (p.buff > 0 || p.stun > 0 || p.slowT > 0) {
     const col = p.stun > 0 || p.slowT > 0 ? 0xb879ff : tint;
@@ -328,8 +332,10 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
     if (p.buff > 0) power(v, p, x, y, alpha);
   }
   if (own && !p.charge && !melee) {
-    r.image('arena:direction', x + cos(p.angle) * 78 * k, y + sin(p.angle) * 78 * k, 22, 22, {
-      rotation: p.angle,
+    const a = screenAngle(p.angle);
+    const distance = 65 * k + 10;
+    r.image('arena:direction', x + cos(a) * distance, sy + sin(a) * distance, 20, 20, {
+      rotation: a,
     });
   }
   if (dodge) {
@@ -338,7 +344,7 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
       drawMascot(
         r, pose, p.char,
         x - cos(a.angle) * d,
-        sy - sin(a.angle) * d,
+        sy - sin(a.angle) * d * depth,
         size,
         dir,
         alpha * (0.43 - 0.09 * j),
@@ -359,7 +365,7 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
   if (g.isArmed(p) || (melee && a.armed)) {
     // Keep the grip on the moving fist. A melee attack drives the weapon
     // angle from the sweep, while the socket still comes from the skeleton.
-    const sweep = melee ? a.angle + (a.t / a.duration - 0.5) * 2.6 : undefined;
+    const sweep = melee ? screenAngle(a.angle + (a.t / a.duration - 0.5) * 2.6) : undefined;
     const { x: wx, y: wy, rotation: orientation, width } = pose.mount(x, sy, size, dir, sweep);
     weapon(r, p.char, wx, wy, orientation, width, alpha);
     if (p.charge) {
@@ -369,7 +375,7 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
   }
   if (!ghost) {
     if (p.windUntil > g.roundT) {
-      const a = atan2(p.vy, p.vx);
+      const a = atan2(p.vy * depth, p.vx);
       for (const side of [-1, 1]) {
         const bx = x - side * sin(a) * size * 0.22, by = y + side * cos(a) * size * 0.22;
         r.image('arena:beam', bx - cos(a) * size * 0.46, by - sin(a) * size * 0.46,
@@ -386,7 +392,7 @@ function labels(v: ArenaView) {
   // vertically aligned near a bridge, with one standing in the other's label.
   const k = v.scale;
   const occupied = v.labels.map(({ x, y }) => ({
-    x, half: 59 * k, top: y - 79 * k, bottom: y + 41 * k,
+    x, half: 55 * k, top: y - 113 * k, bottom: y + 22 * k,
   }));
   // Resolve vertical label collisions, giving the current fighter first choice.
   v.labels.sort((a, b) => Number(b.p.id === v.obs.id) - Number(a.p.id === v.obs.id) || b.y - a.y);
@@ -405,21 +411,21 @@ function labels(v: ArenaView) {
                 ? '乘风'
                 : '';
     const focused = p === v.obs;
-    const headroom = extra ? 42 : 19;
-    const footroom = p.charge ? 24 : 19;
+    const headroom = extra ? 36 : 15;
+    const footroom = p.charge ? 21 : 15;
     const top = v.oy - v.height / 2 + headroom;
     const bottom = v.oy + v.height / 2 - footroom;
-    const left = v.ox - v.width / 2 + 52, right = v.ox + v.width / 2 - 52;
-    const above = label.y - 81 * k - footroom - (focused ? 12 : 0);
-    const below = label.y + 44 * k + headroom;
+    const left = v.ox - v.width / 2 + 41, right = v.ox + v.width / 2 - 41;
+    const above = label.y - 115 * k - footroom - (focused ? 14 : 0);
+    const below = label.y + 26 * k + headroom;
     let x = g.clamp(label.x, left, right), y = g.clamp(above, top, bottom);
     // Prefer a nearby row on the same column, then try either flank.
     place: for (let row = 0; row < 6; row++) {
-      for (const shift of [0, -106, 106]) {
+      for (const shift of [0, -86, 86]) {
         const px = g.clamp(label.x + shift, left, right);
         for (const py of [above - row * 44, below + row * 44]) {
           if (py < top || py > bottom) continue;
-          if (occupied.some((box) => abs(px - box.x) < box.half + 52 &&
+          if (occupied.some((box) => abs(px - box.x) < box.half + 41 &&
               py + footroom > box.top && py - headroom < box.bottom)) continue;
           x = px;
           y = py;
@@ -427,7 +433,7 @@ function labels(v: ArenaView) {
         }
       }
     }
-    occupied.push({ x, half: 52, top: y - headroom, bottom: y + footroom });
+    occupied.push({ x, half: 41, top: y - headroom, bottom: y + footroom });
     const d = hypot(x - label.x, y - label.y);
     if (d > 98) {
       const t = 38 * k / d;
@@ -435,29 +441,29 @@ function labels(v: ArenaView) {
     }
     const mine = p.id === 0;
     const stroke = '#173455';
-    const width = 60, unit = width / p.maxHp;
+    const width = 46, unit = width / p.maxHp;
     // IDs distinguish two players using the same hero without covering the
     // action with six nameplates. The local player's tag matches their ring.
-    r.image(mine ? 'arena:you' : 'arena:foe', x, y, 104, 36);
-    r.text(mine ? '你' : p.id + 1, x - 34, y, mine ? 19 : 22, stroke, { weight: 'bold' });
+    r.image(mine ? 'arena:you' : 'arena:foe', x, y, 82, 28);
+    r.text(mine ? '你' : p.id + 1, x - 27, y, mine ? 16 : 18, stroke, { weight: 'bold' });
     for (let i = 0; i < p.maxHp; i++) {
-      const left = x - 14 + unit * i;
-      r.rect(left, y - 5, unit - 2, 10, p.hp > i ? (mine ? '#60fec9' : '#ff6c70') : '#526789');
-      if (p.hp > i) r.rect(left, y - 5, unit - 2, 3, '#fffde5', 0.42);
+      const left = x - 11 + unit * i;
+      r.rect(left, y - 4, unit - 1.5, 8, p.hp > i ? (mine ? '#60fec9' : '#ff6c70') : '#526789');
+      if (p.hp > i) r.rect(left, y - 4, unit - 1.5, 2, '#fffde5', 0.42);
     }
     if (p.charge) {
       const u = p.charge.t;
-      r.rect(x - width / 2 - 2, y + 14, width + 2, 8, stroke);
+      r.rect(x - width / 2 - 2, y + 10, width + 2, 8, stroke);
       r.rect(
         x - width / 2,
-        y + 16,
+        y + 12,
         (width - 2) * limit(u / 1.5) * (1 - 0.35 * limit((u - 2.3) / 0.5)),
         4,
         g.chargeInfo(u).full ? '#ffe764' : '#ffd5a4',
       );
     }
     if (extra)
-      r.text(extra, x, y - 29, 17, p.stun > 0 || p.slowT > 0 ? '#e9c6ff' : '#ffe68e', {
+      r.text(extra, x, y - 23, 17, p.stun > 0 || p.slowT > 0 ? '#e9c6ff' : '#ffe68e', {
         weight: 'bold',
         stroke,
       });
@@ -511,14 +517,13 @@ export function drawArena(r: Scene, g: Game) {
   const projection = arenaProjection(r, g);
   const v: ArenaView = {
     r, g, ...projection, obs, t: g.globalT,
-    scale: max(0.45, min(0.7, projection.z / 24)),
+    scale: max(0.325, min(0.495, projection.z / 31)),
     labels: [],
   };
   drawIslands(r, g, projection);
   if (g.zone?.shrinking || g.zone?.duel) storm(v);
   for (const q of g.zones) lightning(v, q, false);
   for (const q of g.thunders) lightning(v, q, true);
-  for (const o of g.map.walls) drawObstacle(r, g, projection, o);
   for (const a of g.artifacts) artifact(v, a);
   for (const w of g.weapons)
     if (w.state === 'dropped' || w.state === 'knocked') dropped(v, w);

@@ -9,7 +9,7 @@ import { arenaProjection } from './projection.js';
 const outline = { stroke: ink, weight: 'bold' } as const;
 const left = { align: 'left', weight: 'bold' } as const;
 function guidance(r: Scene, g: Game, p: Player) {
-  const { z, X, Y } = arenaProjection(r, g);
+  const { z, zy, X, Y } = arenaProjection(r, g);
   if (p.charge) {
     const path = g.aimPath(p),
       q = g.chargeInfo(p.charge.t);
@@ -33,24 +33,24 @@ function guidance(r: Scene, g: Game, p: Player) {
         if (end <= start) continue;
         const x = X(a.x) + (dx * start) / d, y = Y(a.y) + (dy * start) / d;
         const tx = X(a.x) + (dx * end) / d, ty = Y(a.y) + (dy * end) / d;
-        r.line(x, y, tx, ty, 8, ink, 0.84);
-        r.line(x, y, tx, ty, 4, color);
+        r.line(x, y, tx, ty, 6, ink, 0.84);
+        r.line(x, y, tx, ty, 3, color);
       }
       remaining -= d;
       if (remaining > 7) remaining -= 18;
     }
     const end = path[path.length - 1],
       near = path[path.length - 2];
-    glyph(r, 'arrow', X(end.x), Y(end.y), 32, { rotation: Math.atan2(end.y - near.y, end.x - near.x) });
-    if (q.full) r.image('halo', X(end.x), Y(end.y), 70, 70, { add: true });
+    glyph(r, 'arrow', X(end.x), Y(end.y), 28, {
+      rotation: Math.atan2(Y(end.y) - Y(near.y), X(end.x) - X(near.x)),
+    });
+    if (q.full) r.image('halo', X(end.x), Y(end.y), 56, 56, { add: true });
   }
-  const mark = g.skillPointer?.target;
-  if (p.char === 3 && mark) {
-    const diameter = 6 * z;
-    r.image('arena:sigil', X(mark.x), Y(mark.y), diameter, diameter, {
-      rotation: g.globalT,
-      add: true,
-      tint: 0xe09bff,
+  if (p.char === 3 && p.id === 0 && g.skillPointer) {
+    const mark = g.thunderTarget(p, g.skillPointer.target);
+    const diameter = 2 * mark.r * 1.06;
+    r.image('arena:target', X(mark.x), Y(mark.y), diameter * z, diameter * zy, {
+      alpha: 0.85 + 0.15 * Math.sin(g.globalT * 6),
     });
   }
   for (const w of g.weapons) {
@@ -61,11 +61,11 @@ function guidance(r: Scene, g: Game, p: Player) {
       g.clearLine(w.x, w.y, p.x, p.y) &&
       g.segmentPoint(w.x, w.y, w.x + w.dx * s, w.y + w.dy * s, p.x, p.y).d < 1
     ) {
-      const a = Math.atan2(w.y - p.y, w.x - p.x);
-      const x = X(p.x) + 65 * Math.cos(a),
-        y = Y(p.y) + 65 * Math.sin(a);
-      glyph(r, 'arrow', x, y, 34, { rotation: a, tint: 0xff6633 });
-      r.text('来袭', x, y + 21, 20, '#ff876c', outline);
+      const a = Math.atan2(Y(w.y) - Y(p.y), X(w.x) - X(p.x));
+      const x = X(p.x) + 49 * Math.cos(a),
+        y = Y(p.y) + 49 * Math.sin(a);
+      glyph(r, 'arrow', x, y, 28, { rotation: a, tint: 0xff6633 });
+      r.text('来袭', x, y + 18, 19, '#ff876c', outline);
     }
   }
 }
@@ -94,20 +94,24 @@ function weaponStatus(p: Player, w: Weapon) {
 }
 function bar(r: Scene, g: Game, p: Player) {
   const w = g.ownW(p), ch = g.CHARS[p.char];
-  const x = r.left + 23, y = r.top + 10;
-  panel(r, x + 160, y + 54, 320, 102);
-  badge(r, x + 48, y + 53, 106, 'aqua');
-  r.image('face' + p.char, x + 48, y + 51, 94, 94);
-  r.text(ch.name, x + 108, y + 25, 24, ivory, left);
-  glyph(r, 'trophy', x + 262, y + 24, 26);
-  r.text(g.scores[p.id], x + 287, y + 25, 22, gold, outline);
+  const x = r.left + 20, y = r.top + 12;
+  panel(r, x + 149, y + 47, 292, 94);
+  badge(r, x + 44, y + 47, 96, 'aqua');
+  r.image('face' + p.char, x + 44, y + 44, 84, 84);
+  r.text(ch.name, x + 100, y + 20, 22, ivory, left);
+  glyph(r, 'trophy', x + 239, y + 19, 24);
+  r.text(g.scores[p.id], x + 264, y + 20, 22, gold, outline);
   for (const filled of [false, true]) {
     r.paint('hud:heart' + filled, 64, 64, (c) => {
       c.beginPath();
       c.moveTo(32, 58);
       c.bezierCurveTo(-27, 19, 18, -11, 32, 15);
       c.bezierCurveTo(46, -11, 91, 19, 32, 58);
-      c.fillStyle = filled ? '#ff5266' : '#142f54';
+      const gradient = c.createLinearGradient(0, 6, 0, 58);
+      gradient.addColorStop(0, filled ? '#ff9978' : '#0b274f');
+      gradient.addColorStop(0.58, filled ? '#ff4655' : '#142f54');
+      gradient.addColorStop(1, filled ? '#ce244e' : '#2b5275');
+      c.fillStyle = gradient;
       c.fill();
       c.strokeStyle = filled ? '#ffdec2' : '#4475a1';
       c.lineWidth = 4;
@@ -121,22 +125,24 @@ function bar(r: Scene, g: Game, p: Player) {
     });
   }
   for (let i = 0; i < p.maxHp; i++) {
-    r.image('hud:heart' + (i < p.hp), x + 122 + i * 37, y + 53, 33, 33);
+    r.image('hud:heart' + (i < p.hp), x + 114 + i * 34, y + 45, 31, 31);
   }
-  r.text(ch.weapon + ' · ' + weaponStatus(p, w), x + 108, y + 81, 19, jade, {
-    ...left, maxWidth: 203,
+  const status = weaponStatus(p, w);
+  const label = p.charge || w.state === 'detained' ? status : ch.weapon + ' · ' + status;
+  r.text(label, x + 100, y + 70, 19, p.charge ? gold : jade, {
+    ...left, maxWidth: 177,
   });
   const cx = (r.left + r.right) / 2, zone = g.zone;
   if (!zone) return;
   const delta = Math.ceil(zone.shrinkAt - g.roundT);
-  panel(r, cx, y + 36, 440, 63, 'light');
-  r.text('第 ' + g.round + ' 回合', cx - 141, y + 32, 24, ink, { weight: 'bold' });
-  r.text('存活 ' + g.aliveCount() + '/' + g.playerCount, cx + 141, y + 32, 24, ink, { weight: 'bold' });
-  panel(r, cx, y + 35, 145, 70);
-  r.text(g.fmt(g.roundT), cx, y + 30, 34, gold, outline);
+  panel(r, cx, y + 31, 390, 54, 'light');
+  r.text('第 ' + g.round + ' 回合', cx - 125, y + 28, 22, ink, { weight: 'bold' });
+  r.text('存活 ' + g.aliveCount() + '/' + g.playerCount, cx + 125, y + 28, 22, ink, { weight: 'bold' });
+  panel(r, cx, y + 31, 122, 62);
+  r.text(g.fmt(g.roundT), cx, y + 27, 32, gold, outline);
   // Keep messages in the header instead of covering the edges of the arena.
   const message = g.feed[0];
-  const ty = y + 94;
+  const ty = y + 82;
   const shrinking = zone.shrinking || delta <= 10;
   if (shrinking) {
     const alert = zone.shrinking
@@ -157,7 +163,7 @@ function bar(r: Scene, g: Game, p: Player) {
       : ['WASD 移动，鼠标瞄准', '按住鼠标左键蓄力，松开投掷', '侧移后再点左键，召回也能伤敌'];
     r.text(tips[g.tutorialStep], cx, ty, 22, ivory, outline);
   } else {
-    r.text('晴浪三岛', cx, ty, 24, ivory, outline);
+    r.text('晴浪三岛', cx, ty, 22, ivory, outline);
   }
 }
 function touchHud(r: Scene, g: Game, p: Player, L: Layout) {
@@ -180,11 +186,15 @@ function touchHud(r: Scene, g: Game, p: Player, L: Layout) {
   }
   const j = L.joy;
   badge(r, j.x, j.y, j.r * 2, 'nav', false, 0.46);
+  const radius = j.r * 0.7;
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2;
-    glyph(r, 'arrow', j.x + Math.cos(a) * 75, j.y + Math.sin(a) * 75, 35, { rotation: a, alpha: 0.65 });
+    glyph(r, 'arrow', j.x + Math.cos(a) * radius, j.y + Math.sin(a) * radius, 35, {
+      rotation: a, alpha: 0.65,
+    });
   }
-  badge(r, j.x + g.joy.dx * 60, j.y + g.joy.dy * 60, 90, 'aqua', false, 0.86);
+  const travel = j.r * 0.55;
+  badge(r, j.x + g.joy.dx * travel, j.y + g.joy.dy * travel, 90, 'aqua', false, 0.86);
   const out = w.state === 'out';
   roundBtn(
     L.main,
@@ -211,18 +221,18 @@ function keysHud(r: Scene, g: Game, p: Player) {
     ['E', '拾取'],
     ['R', p.artifact || '法宝'],
   ];
-  const widths = [151, 206, 158, 144, 171, 111, 119];
-  const y = r.bottom - 43;
+  const widths = [135, 180, 137, 120, 137, 99, 101];
+  const y = r.bottom - 39;
   const half = widths.reduce((a, b) => a + b) * 0.5;
   const mid = (r.left + r.right) / 2;
   let x = mid - half;
-  panel(r, mid, y + 4, half * 2 + 38, 74);
+  panel(r, mid, y + 3, half * 2 + 36, 60, 'dark', 0.94);
   list.forEach(([key, label, cd = 0], i) => {
-    const w = [77, 91, 41, 63, 41, 41, 41][i];
-    const active = cd > 0 || (i === 5 && !g.getPickup(p)) || (i === 6 && !p.artifact);
-    panel(r, x + w / 2, y, w, 42, i === 1 ? 'active' : 'light', active ? 0.6 : 1);
-    r.text(key, x + w / 2, y - 3, 19, ink, { weight: 'bold' });
-    r.text(cd > 0 ? cd.toFixed(1) + ' 秒' : label, x + w + 10, y, 20, active ? '#bddeed' : ivory, left);
+    const w = [70, 80, 36, 57, 36, 36, 36][i];
+    const disabled = cd > 0 || (i === 5 && !g.getPickup(p)) || (i === 6 && !p.artifact);
+    panel(r, x + w / 2, y, w, 36, i === 1 ? 'active' : 'light', disabled ? 0.6 : 1);
+    r.text(key, x + w / 2, y - 2, 18, ink, { weight: 'bold' });
+    r.text(cd > 0 ? cd.toFixed(1) + ' 秒' : label, x + w + 8, y, 19, disabled ? '#bddeed' : ivory, left);
     x += widths[i];
   });
 }
@@ -235,7 +245,7 @@ export function hud(ui: Interface) {
     touch = r.touch;
   if (g.state === 'playing') guidance(r, g, p);
   bar(r, g, p);
-  const d = touch ? 76 : 60,
+  const d = touch ? 76 : 56,
     right = r.actionsRight - 24 - d / 2,
     y = r.top + 23 + d / 2;
   ui.icon('pause', 'pause', right, y, d, () => g.pauseGame());

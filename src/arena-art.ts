@@ -175,6 +175,12 @@ export function prepareArt(r: Scene) {
     c.fillStyle = light;
     c.fillRect(0, 0, 128, 128);
   });
+  r.paint('arena:cast', 128, 128, (c) => {
+    c.fillStyle = ramp(c.createRadialGradient(64,64,13,64,64,64), [
+      'rgba(32,45,54,.4)', 'rgba(32,45,54,.37)', 'rgba(32,45,54,.29)', 'rgba(32,45,54,0)',
+    ]);
+    c.fillRect(0, 0, 128, 128);
+  });
   r.paint('arena:shadow', 96, 96, (c) => {
     circle(c, 48, 48, 47, 'rgba(21,54,81,.24)');
   });
