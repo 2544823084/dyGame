@@ -3,7 +3,7 @@ import type { Scene, ImageOptions } from './render.js';
 type Context = CanvasRenderingContext2D;
 type Paint = Context['fillStyle'] | null;
 export type BadgeStyle = 'nav' | 'red' | 'aqua';
-type PanelStyle = 'dark' | 'active' | 'modal';
+type PanelStyle = 'dark' | 'active' | 'modal' | 'light' | 'cta';
 export type Glyph =
   | 'sound'
   | 'mute'
@@ -24,9 +24,9 @@ export type Glyph =
   | 'people';
 
 // Small, reusable textures. The mini-game builds use the same paths as the Web build.
-export const gold = '#ffdc94',
-  ivory = '#fff3d2',
-  jade = '#85ecd8';
+export const gold = '#ffe562',
+  ivory = '#fffdf5',
+  jade = '#70f8c6';
 const pi = Math.PI;
 function gradient(c: Context, h: number, palette: readonly string[], across = false) {
   const g = c.createLinearGradient(0, 0, across ? h : 0, across ? 0 : h);
@@ -48,43 +48,6 @@ function path(c: Context, coords: readonly number[], fill: Paint, stroke?: Paint
     c.stroke();
   }
 }
-function bevel(
-  c: Context,
-  w: number,
-  h: number,
-  d: number,
-  b: number,
-  fill: Paint,
-  stroke: Paint,
-  weight = 2,
-) {
-  path(
-    c,
-    [
-      d + b,
-      d,
-      w - d - b,
-      d,
-      w - d,
-      d + b,
-      w - d,
-      h - d - b,
-      w - d - b,
-      h - d,
-      d + b,
-      h - d,
-      d,
-      h - d - b,
-      d,
-      d + b,
-      d + b,
-      d,
-    ],
-    fill,
-    stroke,
-    weight,
-  );
-}
 function orb(c: Context, x: number, y: number, r: number, fill: Paint, stroke?: Paint, l = 2) {
   c.beginPath();
   c.arc(x, y, r, 0, pi * 2);
@@ -99,12 +62,12 @@ function orb(c: Context, x: number, y: number, r: number, fill: Paint, stroke?: 
   }
 }
 function icon(c: Context, name: Glyph) {
-  const s = (...points: number[]) => path(c, points, null, ivory, 3.6);
-  const ring = (x: number, y: number, r: number) => orb(c, x, y, r, null, ivory, 3.6);
+  const s = (...points: number[]) => path(c, points, null, ivory, 5.2);
+  const ring = (x: number, y: number, r: number) => orb(c, x, y, r, null, ivory, 5.2);
   c.lineJoin = 'round';
   c.lineCap = 'round';
   c.strokeStyle = ivory;
-  c.lineWidth = 3.6;
+  c.lineWidth = 5.2;
   switch (name) {
     case 'sound':
     case 'mute':
@@ -218,176 +181,278 @@ export function glyph(r: Scene, name: Glyph, x: number, y: number, size: number,
   });
   r.image(key, x, y, size, size, opt);
 }
+export const ink = '#173455';
+export const accents = ['#ffd149', '#ff776a', '#6eecdf', '#bd9dff'];
+
+// Draw rounded rectangles without relying on Path2D or roundRect on mini hosts.
+function roundBox(c: Context, x: number, y: number, w: number, h: number, radius: number,
+  fill: Paint, outline?: Paint, line = 4) {
+  const b = Math.min(radius, w / 2, h / 2);
+  c.beginPath();
+  c.moveTo(x + b, y);
+  c.lineTo(x + w - b, y);
+  c.quadraticCurveTo(x + w, y, x + w, y + b);
+  c.lineTo(x + w, y + h - b);
+  c.quadraticCurveTo(x + w, y + h, x + w - b, y + h);
+  c.lineTo(x + b, y + h);
+  c.quadraticCurveTo(x, y + h, x, y + h - b);
+  c.lineTo(x, y + b);
+  c.quadraticCurveTo(x, y, x + b, y);
+  c.closePath();
+  if (fill) { c.fillStyle = fill; c.fill(); }
+  if (outline) { c.strokeStyle = outline; c.lineWidth = line; c.stroke(); }
+}
+
+function oval(c: Context, x: number, y: number, rx: number, ry: number, fill: string) {
+  c.save();
+  c.translate(x, y);
+  c.scale(rx, ry);
+  orb(c, 0, 0, 1, fill);
+  c.restore();
+}
+
+function palm(c: Context, x: number, y: number, scale: number, flip = false) {
+  c.save();
+  c.translate(x, y);
+  c.scale(flip ? -scale : scale, scale);
+  // Bent, banded trunk with a crown of notched tropical leaves.
+  c.beginPath();
+  c.moveTo(-28, 0);
+  c.quadraticCurveTo(-15, -154, 89, -241);
+  c.lineTo(101, -224);
+  c.quadraticCurveTo(26, -134, 34, 0);
+  c.fillStyle = '#be7550';
+  c.fill();
+  for (let j = 0; j < 9; j++) {
+    const u = j / 9;
+    const px = 93 * u * u, py = -224 * u;
+    oval(c, px, py, 30 - 16 * u, 8 - 2 * u, '#98584a');
+  }
+  c.translate(94, -228);
+  for (const [angle, length, col] of [[-0.7, 135, '#168b76'], [0.24, 138, '#11b88d'],
+    [0.84, 114, '#119474'], [1.85, 128, '#128b71'], [2.6, 142, '#11b890'], [3.48, 132, '#32c586']] as const) {
+    c.save();
+    c.rotate(angle);
+    c.scale(length / 130, length / 130);
+    c.beginPath();
+    c.moveTo(-8, 0);
+    c.quadraticCurveTo(58, -76, 130, 9);
+    c.quadraticCurveTo(101, 2, 91, 6);
+    for (const q of [83, 55, 27]) {
+      c.lineTo(q, -9);
+      c.lineTo(q + 1, 10);
+      c.lineTo(q - 19, 14);
+    }
+    c.fillStyle = col;
+    c.fill();
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.quadraticCurveTo(49, -50, 121, 4);
+    c.quadraticCurveTo(51, -25, 0, 0);
+    c.fillStyle = '#a5ed52';
+    c.fill();
+    c.restore();
+  }
+  for (const [a, b] of [[-16, 14], [14, 19], [1, -4]]) {
+    orb(c, a, b, 16, '#844838');
+    orb(c, a - 4, b - 4, 11, '#ba7241');
+  }
+  c.restore();
+}
+
+function landscape(c: Context) {
+  c.fillStyle = gradient(c, 397, ['#35bafe', '#7ddffe', '#e2fcff']);
+  c.fillRect(0, 0, 1800, 410);
+  // Soft sunburst, cumulus banks and distant green islets.
+  for (let i = 0; i < 28; i++) {
+    const a = i * 2 * pi / 28;
+    path(c, [900, 300, 900 + Math.cos(a) * 1100, 300 + Math.sin(a) * 1100,
+      900 + Math.cos(a + 0.104) * 1100, 300 + Math.sin(a + 0.104) * 1100], 'rgba(255,255,255,.085)');
+  }
+  for (let i = 0; i < 26; i++) {
+    const x = i * 79 - 72;
+    oval(c, x, 390, 132, 48 + (i * 161 % 90), '#ecffff');
+  }
+  for (const [x, y, w] of [[29, 399, 260], [1603, 399, 215], [1052, 397, 130], [645, 397, 84]]) {
+    oval(c, x, y, w, w * .35, '#69d7bd');
+    oval(c, x + w * .5, y, w * .72, w * .25, '#41bfaa');
+  }
+  c.fillStyle = gradient(c, 600, ['#0597da', '#16bcde', '#1fd9dc', '#a6ffdb']);
+  c.fillRect(0, 395, 1800, 236);
+  for (let i = 0; i < 94; i++) {
+    const x = (i * 263) % 1800, y = (i * 83) % 160 + 399;
+    oval(c, x, y, 9 + (i * 19) % 58, 1 + i % 3, i % 2 ? '#82ffed' : '#44f4eb');
+  }
+  for (const side of [false, true]) {
+    c.save();
+    if (side) { c.translate(1800, 0); c.scale(-1, 1); }
+    oval(c, 54, 452, 233, 16, '#e5fffb');
+    oval(c, 54, 441, 217, 26, '#ffcf7a');
+    palm(c, 150, 427, .50, true);
+    palm(c, 74, 431, .84);
+    c.restore();
+  }
+  const sand = c.createLinearGradient(0, 516, 0, 900);
+  sand.addColorStop(0, '#fff2b9');
+  sand.addColorStop(1, '#ffbf6d');
+  for (const [y, fill] of [[496, '#fffdf1'], [515, sand]] as const) {
+    c.beginPath();
+    c.moveTo(0, 900);
+    c.lineTo(0, y + 65);
+    c.bezierCurveTo(568, y - 59, 1244, y - 6, 1800, y + 48);
+    c.lineTo(1800, 900);
+    c.fillStyle = fill;
+    c.fill();
+  }
+  for (let i = 0; i < 180; i++) {
+    const x = (i * 317) % 1800, y = 568 + i * 181 % 345;
+    oval(c, x, y, i % 8 + 2, i % 3 + 1, i % 3 ? '#ffe9a6' : '#e9a25b');
+  }
+}
+
+// A reusable foreground cluster frames the beach without stretching on tablets.
+function foliage(c: Context) {
+  c.translate(18, 325);
+  for (let i = 0; i < 14; i++) {
+    c.save();
+    c.translate((i * 79) % 261, -((i * 81) % 70));
+    c.rotate(0.25 + (i * .8 % 1.45));
+    const h = 212 + i % 4 * 18 - i * 5;
+    c.scale(h / 245, h / 245);
+    c.beginPath();
+    c.moveTo(-16, 0);
+    c.bezierCurveTo(-102, -82, -61, -179, 6, -246);
+    c.bezierCurveTo(78, -101, 64, -82, 0, 0);
+    c.fillStyle = ['#08898c', '#17bb91', '#17a476'][i % 3];
+    c.fill();
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.quadraticCurveTo(-24, -166, 6, -246);
+    c.quadraticCurveTo(-108, -101, 0, 0);
+    c.fillStyle = ['#32c393', '#85db4b', '#46ce78'][i % 3];
+    c.fill();
+    c.restore();
+  }
+  for (const [x, y, s] of [[24, -122, 1.1], [206, -70, .7], [96, -47, .76]]) {
+    c.save();
+    c.translate(x, y);
+    c.scale(s, s);
+    for (let j = 0; j < 5; j++) {
+      c.rotate(pi * .4);
+      oval(c, 0, -27, 22, 27, '#ff5b66');
+      oval(c, -5, -36, 13, 11, '#ff8d83');
+    }
+    orb(c, 0, 0, 17, '#ffcf38');
+    orb(c, -4, -5, 7, '#fff094');
+    c.restore();
+  }
+}
+
+// Several paint passes create a continuous sticker border behind the bouncing letters.
+function logo(c: Context) {
+  c.font = '900 193px sans-serif';
+  c.textBaseline = 'middle';
+  c.textAlign = 'center';
+  c.lineJoin = 'round';
+  for (const [weight, shift, outline] of [
+    [47, 11, '#318bbb'], [45, 0, '#ffffff'], [29, 8, ink], [29, 0, ink], [6, 0, ''],
+  ] as const) {
+    for (let i = 0; i < 4; i++) {
+      const char = '一掷封神'[i];
+      c.save();
+      c.translate(122 + i * 190, 149 + shift - [0, 6, 12, 4][i]);
+      if (i === 0) c.scale(.9, 1);
+      c.rotate([-.145, -.065, .035, .082][i]);
+      c.lineWidth = weight;
+      const fill = c.createLinearGradient(0, -72, 0, 78);
+      fill.addColorStop(0, i < 2 ? '#ffffff' : '#fff97e');
+      fill.addColorStop(.53, i < 2 ? '#ffffff' : '#ffdf3b');
+      fill.addColorStop(.54, i < 2 ? '#d7f3ff' : '#ffc228');
+      fill.addColorStop(1, i < 2 ? '#99ddff' : '#ff8e37');
+      c.fillStyle = c.strokeStyle = outline || fill;
+      c.strokeText?.(char, 0, 0);
+      c.fillText(char, 0, 0);
+      c.restore();
+    }
+  }
+  for (const [x, y, a] of [[65, 58, -.4], [104, 36, .1], [748, 30, .5]]) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(a);
+    roundBox(c, -10, -23, 20, 50, 10, '#ffea62', ink, 6);
+    c.restore();
+  }
+}
+
 export function initArt(r: Scene) {
-  for (const [key, pal] of Object.entries({
-    dim: ['rgba(3,13,18,0)', 'rgba(3,13,18,.8)'],
-    shade: ['rgba(3,18,24,.8)', 'rgba(3,18,24,0)'],
-    strip: [
-      'rgba(5,20,28,0)',
-      'rgba(5,20,28,.84)',
-      'rgba(5,20,28,.95)',
-      'rgba(5,20,28,.84)',
-      'rgba(5,20,28,0)',
-    ],
-    hairline: ['rgba(240,178,69,0)', '#e5b663', '#fff3ad', '#e5b663', 'rgba(240,178,69,0)'],
-  }))
-    r.paint(key, 256, 128, (c, w, h) => {
-      c.fillStyle = gradient(c, key === 'dim' ? h : w, pal, key !== 'dim');
-      c.fillRect(0, 0, w, h);
+  r.paint('lobby:beach', 1800, 900, landscape);
+  r.paint('lobby:flowers', 505, 328, foliage);
+  r.paint('lobby:logo', 822, 290, logo);
+  r.paint('lobby:cloud', 420, 152, (c) => {
+    for (const [x, y, rad] of [[53, 90, 43], [126, 65, 57], [193, 85, 42], [248, 93, 39], [308, 102, 27]]) {
+      orb(c, x, y, rad, '#ffffff');
+    }
+    roundBox(c, 2, 105, 412, 32, 16, '#ffffff');
+    roundBox(c, 48, 122, 308, 16, 8, '#d0f8ff');
+  });
+  r.paint('lobby:flags', 450, 184, (c) => {
+    c.lineCap = 'round';
+    for (let i = 0; i < 8; i++) {
+      const x = 31 + i * 56, y = 90 - x * x / 1850;
+      c.save();
+      c.translate(x, y);
+      c.rotate(-x / 925);
+      path(c, [-24, 0, 0, 57, 24, 0], [accents[0], '#ff6075', '#02c595', '#9b7aff'][i % 4]);
+      path(c, [-15, 10, 2, 39, 19, 4], null, 'rgba(255,255,255,.55)', 4);
+      c.restore();
+    }
+    c.beginPath();
+    c.moveTo(0, 90);
+    c.quadraticCurveTo(225, 90, 450, -20);
+    c.lineWidth = 5;
+    c.strokeStyle = '#fff';
+    c.stroke();
+  });
+  r.paint('lobby:shadow', 312, 80, (c) => {
+    oval(c, 156, 40, 154, 39, '#84402f');
+  });
+  for (let i = 0; i < 4; i++) {
+    r.paint('lobby:stage' + i, 320, 114, (c) => {
+      oval(c, 160, 67, 159, 47, ink);
+      oval(c, 160, 60, 152, 45, ['#f19530', '#e14b59', '#2299be', '#8758c7'][i]);
+      oval(c, 160, 45, 159, 45, ink);
+      oval(c, 160, 45, 152, 39, ivory);
+      oval(c, 160, 45, 144, 34, accents[i]);
+      oval(c, 160, 46, 100, 20, '#1734552a');
     });
+  }
+  r.paint('lobby:burst', 512, 512, (c) => {
+    c.translate(256, 256);
+    for (let i = 0; i < 18; i++) {
+      c.rotate(pi / 9);
+      path(c, [0, 0, -20, -185, -3, -245 + 9 * (i % 4), 18, -185], '#fff796');
+    }
+  });
+  r.paint('strip', 256, 50, (c) => {
+    roundBox(c, 0, 1, 256, 48, 10, '#193656ee');
+    roundBox(c, 4, 3, 248, 44, 9, '#21486d');
+  });
+  r.paint('hairline', 256, 4, (c) => {
+    c.fillStyle = gradient(c, 256, ['#aaf4ff00','#aaf4ff','#aaf4ff00'], true);
+    c.fillRect(0, 0, 256, 4);
+  });
   r.paint('halo', 256, 256, (c) => {
     const a = c.createRadialGradient(128, 128, 0, 128, 128, 128);
-    [
-      '#fff9de',
-      'rgba(255,193,90,.45)',
-      'rgba(239,117,16,.15)',
-      'rgba(234,111,15,.05)',
-      'rgba(239,103,14,0)',
-    ].forEach((s, i) => a.addColorStop(i / 4, s));
+    a.addColorStop(0, '#ffffff');
+    a.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = a;
     c.fillRect(0, 0, 256, 256);
   });
   r.paint('sparkle', 112, 112, (c) => {
-    path(c, [0, 56, 51, 51, 56, 1, 61, 51, 112, 56, 61, 61, 56, 110, 51, 61], '#ffedb5');
-    orb(c, 56, 56, 6, '#ffffff');
-  });
-  r.paint('inkseal', 72, 137, (c, w, h) => {
-    bevel(c, w, h, 3, 7, '#b82b1d', '#6f170c', 2);
-    bevel(c, w, h, 7, 5, null, '#ffbd75', 2);
-    for (let i = 0; i < 95; i++) c.fillRect((i * 113) % 68, (i * 73) % 137, 2, 2);
-  });
-  r.paint('cta', 1050, 226, (c, w, h) => {
-    const frame = gradient(c, h, ['#8d4511', '#fff0ae', '#dca247', '#9e5419', '#f9d880']);
-    const lacquer = gradient(c, h, ['#fe9459', '#df4323', '#bf2314', '#921209', '#631107']);
-    // Gilded, recessed corners and ruyi scrolls at either end of the plaque.
-    c.translate(46, 0);
-    const W = w - 92;
-    const plaque = (d: number, fill: Paint, stroke: Paint, l = 2) =>
-      path(
-        c,
-        [
-          d + 55,
-          d,
-          d + 22,
-          d + 32,
-          d + 22,
-          h * 0.34,
-          d,
-          h * 0.5,
-          d + 22,
-          h * 0.66,
-          d + 22,
-          h - d - 32,
-          d + 55,
-          h - d,
-          W - d - 55,
-          h - d,
-          W - d - 22,
-          h - d - 32,
-          W - d - 22,
-          h * 0.66,
-          W - d,
-          h * 0.5,
-          W - d - 22,
-          h * 0.34,
-          W - d - 22,
-          d + 32,
-          W - d - 55,
-          d,
-          d + 55,
-          d,
-        ],
-        fill,
-        stroke,
-        l,
-      );
-    plaque(5, '#491e10', '#4e2d10', 8);
-    plaque(11, lacquer, frame, 8);
-    plaque(22, null, '#ffbd6e', 2);
-    const glow = c.createRadialGradient(W / 2, h / 2, 0, W / 2, h / 2, 360);
-    glow.addColorStop(0, 'rgba(255,119,39,.45)');
-    glow.addColorStop(1, 'rgba(246,57,4,0)');
-    plaque(25, glow, null);
-    for (let i = 0; i < 850; i++) {
-      c.fillStyle = 'rgba(255,214,108,.25)';
-      c.fillRect(62 + ((i * 127) % 824), 27 + ((i * 113) % 171), (i % 5) + 1, 1);
-    }
-    for (let side = 0; side < 2; side++) {
-      c.save();
-      if (side) {
-        c.translate(W, 0);
-        c.scale(-1, 1);
-      }
-      path(c, [-38, 113, 7, 94, 24, 113, 7, 132], frame);
-      path(c, [20, 113, 49, 74, 78, 113, 49, 152], frame, '#781706', 3);
-      path(c, [32, 113, 49, 90, 66, 113, 49, 136], '#b9210c');
-      for (let flip = 0; flip < 2; flip++) {
-        c.save();
-        if (flip) {
-          c.translate(0, h);
-          c.scale(1, -1);
-        }
-        c.strokeStyle = '#ffcd76';
-        c.lineWidth = 4;
-        c.beginPath();
-        c.moveTo(65, 54);
-        c.lineTo(92, 54);
-        c.bezierCurveTo(137, 54, 102, 105, 87, 79);
-        c.bezierCurveTo(116, 114, 135, 52, 156, 78);
-        c.bezierCurveTo(183, 104, 135, 107, 150, 88);
-        c.moveTo(90, 112);
-        c.lineTo(184, 112);
-        c.lineTo(209, 93);
-        c.lineTo(232, 93);
-        c.stroke();
-        c.restore();
-      }
-      c.restore();
-    }
-  });
-  [
-    [1152, 248, 425],
-    [1150, 280, 455],
-    [1145, 287, 451],
-    [1100, 284, 453],
-  ].forEach(([x, y, s], i) => {
-    const a = r.textures.get('hero' + i);
-    if (!a) throw new Error('缺少神将立绘 hero' + i);
-    for (const selected of [false, true])
-      r.paint('portrait' + i + Number(selected), 224, 284, (c, w, h) => {
-        c.save();
-        bevel(c, w, h, 6, 18, '#162c32', null);
-        c.clip();
-        c.drawImage(
-          a.source,
-          ((x - s / 2) * a.w) / 1672,
-          ((y - s / 2) * a.h) / 941,
-          (s * a.w) / 1672,
-          (s * a.h) / 941,
-          4,
-          2,
-          216,
-          222,
-        );
-        const grad = c.createLinearGradient(0, 161, 0, 260);
-        grad.addColorStop(0, 'rgba(4,10,15,0)');
-        grad.addColorStop(0.7, selected ? '#862213' : '#0b1e29');
-        grad.addColorStop(1, selected ? '#992a11' : '#07111f');
-        c.fillStyle = grad;
-        c.fillRect(0, 160, w, h);
-        c.restore();
-        const goldFrame = gradient(
-          c,
-          h,
-          selected
-            ? ['#ffffcb', '#ffe384', '#ffb338', '#fff09e']
-            : ['#debf80', '#988462', '#786245', '#d1ad6b'],
-        );
-        bevel(c, w, h, 6, 18, null, goldFrame, selected ? 8 : 4);
-        bevel(c, w, h, 13, 16, null, goldFrame, 1.2);
-      });
+    path(c, [0, 56, 43, 43, 56, 1, 69, 43, 112, 56, 69, 69, 56, 110, 43, 69], '#ffffff');
   });
 }
+
 export function badge(
   r: Scene,
   x: number,
@@ -398,26 +463,22 @@ export function badge(
   alpha = 1,
 ) {
   const key = 'badge:' + kind + hot;
-  r.paint(key, 196, 196, (c, w, h) => {
-    const pal = hot
-      ? ['#995125', '#69381d', '#2c1612']
-      : kind === 'red'
-        ? ['#cc5730', '#a62412', '#641d0d']
-        : kind === 'aqua'
-          ? ['#1d786e', '#104d52', '#0b242c']
-          : ['#193941', '#0b222d', '#05161e'];
-    orb(c, 98, 98, 94, '#04151c', gradient(c, h, ['#fff3b6', '#a16a31', '#ffda8a']), 5);
-    orb(c, 98, 98, 84, gradient(c, h, pal), '#9a784c', 2);
-    for (let i = 0; i < 4; i++) {
-      c.save();
-      c.translate(98, 98);
-      c.rotate((i * pi) / 2);
-      path(c, [0, -95, 7, -86, 0, -77, -7, -86], gold);
-      c.restore();
-    }
+  r.paint(key, 196, 196, (c) => {
+    const fill = hot ? '#ff9858' : { red: '#ff635b', nav: '#2c6696', aqua: '#11bcaf' }[kind];
+    orb(c, 98, 103, 92, ink);
+    orb(c, 98, 93, 86, fill, ink, 11);
+    orb(c, 98, 100, 80, 'rgba(0,0,0,.14)');
+    orb(c, 98, 88, 77, fill);
+    c.beginPath();
+    c.arc(98, 93, 72, -2.68, -1.73);
+    c.strokeStyle = '#ffffff94';
+    c.lineWidth = 9;
+    c.lineCap = 'round';
+    c.stroke();
   });
   r.image(key, x, y, d, d, { alpha });
 }
+
 export function panel(
   r: Scene,
   x: number,
@@ -429,31 +490,23 @@ export function panel(
 ) {
   const key = 'box:' + w + ':' + h + ':' + style;
   r.paint(key, w, h, (c, w, h) => {
-    const active = style === 'active',
-      modal = style === 'modal';
-    const pal = active
-      ? ['#73341c', '#a5361b', '#73200d']
-      : modal
-        ? ['#173743', '#09252e', '#061c25']
-        : ['#102f38', '#071922'];
-    const border = gradient(
-      c,
-      h,
-      active || modal
-        ? ['#ffedb7', '#9f7538', '#d09845', '#ffd694']
-        : ['#b3935d', '#886d4d', '#a78153'],
-    );
-    bevel(c, w, h, 2, Math.min(20, h * 0.19), gradient(c, h, pal), border, modal ? 3 : 2);
-    if (modal) {
-      bevel(c, w, h, 10, 17, null, '#7f693e', 1.2);
-      for (let i = 0; i < 4; i++) {
-        c.save();
-        c.translate(i % 2 ? w : 0, i > 1 ? h : 0);
-        c.scale(i % 2 ? -1 : 1, i > 1 ? -1 : 1);
-        path(c, [11, 104, 11, 57, 31, 57, 31, 34, 55, 34, 55, 11, 104, 11], null, border, 3);
-        path(c, [15, 34, 34, 15, 40, 21, 21, 40], border);
-        c.restore();
-      }
+    const [fill, base] = {
+      dark: ['#234c78', '#142f54'],
+      light: ['#fffefa', '#a7d6df'],
+      modal: ['#fff9dc', '#fdb65c'],
+      active: ['#ffe248', '#f69331'],
+      cta: ['#ff614e', '#ce3548'],
+    }[style];
+    const edge = Math.min(8, Math.max(3, Math.round(h * .065)));
+    const depth = edge * 1.5;
+    const radius = Math.min(45, h * .38);
+    roundBox(c, 0, depth, w, h - depth, radius, ink);
+    roundBox(c, edge / 2, edge / 2, w - edge, h - edge - depth / 2, radius,
+      base, ink, edge);
+    roundBox(c, edge, edge, w - edge * 2, h - edge * 2 - depth * 1.2, radius - edge, fill);
+    if (style !== 'dark') {
+      roundBox(c, radius * .9, edge * 1.65, w - radius * 1.8, Math.max(3, edge * .8), 6,
+        'rgba(255,255,255,.54)');
     }
   });
   r.image(key, x, y, w, h, { alpha });

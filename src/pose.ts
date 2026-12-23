@@ -33,11 +33,12 @@ export function combatCue(g: Game, p: Player): Cue {
   return { name: Math.hypot(p.vx, p.vy) > 0.8 ? 'run' : 'idle', time: g.globalT + 0.176 * p.id };
 }
 
+// Move the balance point out from the hand so the shorter heroes can see over their weapons.
 const grips = [
-  { offset: -23, a: -0.22, size: 89 },
-  { offset: 14, a: 0, size: 74 },
-  { offset: -19, a: -0.28, size: 100 },
-  { offset: 0, a: -1, size: 81 },
+  { offset: 17, a: -0.22, size: 64 },
+  { offset: 16, a: 0, size: 61 },
+  { offset: 20, a: -0.28, size: 72 },
+  { offset: 10, a: -1, size: 62 },
 ];
 
 /** One mutable pose per player. Mirroring is deferred to the draw call so

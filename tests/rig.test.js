@@ -128,9 +128,9 @@ test('悟空神技 240 ms 关键帧，肩到手的向量按胸、臂两级旋转
   close(actor.grip.angle, -74 * rad);
   const weapon = actor.mount(200, 180, 112, 1);
   close(weapon.rotation, -74 * rad - 0.22);
-  close(weapon.x, 200 + (x * 112) / 192 - 23 * Math.cos(weapon.rotation));
-  close(weapon.y, 180 + (y * 112) / 192 - 23 * Math.sin(weapon.rotation));
-  close(weapon.width, 89);
+  close(weapon.x, 200 + (x * 112) / 192 + 17 * Math.cos(weapon.rotation));
+  close(weapon.y, 180 + (y * 112) / 192 + 17 * Math.sin(weapon.rotation));
+  close(weapon.width, 64);
 });
 
 test('左右镜像同步作用于全部图层和武器，挥击方向按屏幕角度计算', () => {

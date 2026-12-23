@@ -1,64 +1,22 @@
 import { platform } from './platform.js';
-import { initCharacters, rigStats } from './actors.js';
+import { rigStats } from './actors.js';
 import { Scene } from './render.js';
 import { shaderStats } from './shaders.js';
 import { createGame, type GameMode } from './game.js';
 import { drawArena } from './arena.js';
-import { initArt, gold } from './ornament.js';
+import { initMascots } from './mascots.js';
+import { initArt } from './ornament.js';
 import { Interface } from './interface.js';
 import { bind, controls } from './input.js';
 import { hud } from './hud.js';
 
-async function boot() {
+function boot() {
   const r = new Scene(),
     g = createGame(platform),
     ui = new Interface(r, g);
-  const jpeg = ['hero0', 'hero1', 'hero2', 'hero3', 'floor', 'sky'];
-  const png = [
-    'title',
-    'slogan',
-    'start',
-    'seal1',
-    'seal2',
-    'victory',
-    'loss',
-    'name0',
-    'name1',
-    'name2',
-    'name3',
-    'heroes',
-  ];
-  let ready = 0,
-    loading = true;
-  function loadScreen() {
-    if (!loading) return;
-    r.begin();
-    r.text('一 掷 封 神', r.w / 2, 392, 55, gold, { serif: true, weight: 'bold' });
-    r.rect(r.w / 2 - 210, 479, 420, 3, '#3a4c4e');
-    r.rect(r.w / 2 - 210, 479, (420 * ready) / (jpeg.length + png.length), 3, gold);
-    r.text('神兵归位中', r.w / 2, 530, 24, '#cadae0');
-    r.end();
-    platform.frame(loadScreen);
-  }
-  loadScreen();
-  try {
-    await Promise.all(
-      [...jpeg, ...png].map(async (key) => {
-        await r.load(key, key + (jpeg.includes(key) ? '.jpg' : '.png'));
-        ready++;
-      }),
-    );
-    initCharacters(r);
-    initArt(r);
-  } catch (error) {
-    r.begin();
-    r.text(String(error), r.w / 2, 430, 30, gold);
-    r.text('请检查资源目录并重新启动游戏', r.w / 2, 498, 24);
-    r.end();
-    throw error;
-  } finally {
-    loading = false;
-  }
+  // Portraits, terrain and interface art are drawn locally, with no image fetches.
+  initMascots(r);
+  initArt(r);
 
   let hidden = false,
     last = platform.now(),
@@ -73,7 +31,7 @@ async function boot() {
     ui.buttons = [];
     if (g.state === 'menu') ui.lobby(dt);
     else {
-      if (g.state !== 'matchover' || r.right - r.left < 1460) drawArena(r, g);
+      if (!ui.panoramicResult) drawArena(r, g);
       if (g.state === 'paused') ui.pause();
       else if (g.state === 'roundover' || g.state === 'matchover') ui.result();
       else hud(ui);
@@ -134,6 +92,4 @@ async function boot() {
   Object.assign(globalThis, { __fengshen: api });
   platform.frame(loop);
 }
-boot().catch((error) => {
-  console.error(error);
-});
+boot();

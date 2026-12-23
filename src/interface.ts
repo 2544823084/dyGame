@@ -6,12 +6,13 @@ import { motionNames } from './pose.js';
 import { previewPose } from './actors.js';
 import { prepareArt } from './arena-art.js';
 import { titleShimmer, drawAura } from './shaders.js';
-import { badge, glyph, gold, ivory, jade, panel } from './ornament.js';
+import { accents, badge, glyph, gold, ink, ivory, panel } from './ornament.js';
+import { drawMascot } from './mascots.js';
 
 const bold = { weight: 'bold' } as const,
-  centerTitle = { serif: true, weight: 'bold' } as const;
+  centerTitle = { weight: '900' } as const;
 const smooth = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(t, 1)), 3);
-const accents = [0xffbf62, 0xff6731, 0x67ccff, 0xdb8eff];
+const sea = '#166878', coral = '#bb3243';
 
 type Sheet = 'settings' | 'guide' | 'detail' | '';
 type Action = () => void;
@@ -68,8 +69,11 @@ export class Interface {
     h = 66,
   ) {
     const hot = this.add(id, x, y, w, h, fn);
-    panel(this.r, x, y, w, h, primary || hot ? 'active' : 'dark');
-    this.r.text(label, x, y, 27, primary || hot ? ivory : gold, { ...centerTitle, maxWidth: w - 8 });
+    const dy = this.pressed?.id === id ? 3 : hot ? -3 : 0;
+    panel(this.r, x, y + dy, w, h, primary ? 'active' : hot ? 'dark' : 'light');
+    this.r.text(label, x, y + dy - 1, 27, hot && !primary ? ivory : ink, {
+      ...centerTitle, maxWidth: w - 10,
+    });
   }
   select(i: number) {
     if (i !== this.g.selected) {
@@ -102,50 +106,45 @@ export class Interface {
     if (alive.length)
       g.observerId = alive[(alive.findIndex((p) => p.id === g.observerId) + 1) % alive.length].id;
   }
+  beach() {
+    const { r, g } = this;
+    const t = g.globalT;
+    r.image('lobby:beach', r.w / 2, 450, r.w, 900);
+    for (let k = 0; k < 7; k++) {
+      const px = ((k * 369 + t * (7 + k)) % (r.w + 480)) - 240;
+      const w = 145 + (k * 73 % 232);
+      r.image('lobby:cloud', px, 83 + (k * 97 % 131), w, .36 * w, { alpha: .85 });
+    }
+    for (const side of [-1, 1]) {
+      const x = side === -1 ? 0 : r.w;
+      const w = Math.min(460, r.w * .25);
+      r.image('lobby:flags', x + side * -.5 * w, 59, w, w * .41, { flipX: side > 0 });
+      r.image('lobby:flowers', x - side * w * .45, 900, w, w * .65, {
+        anchorY: 1, flipX: side > 0,
+      });
+    }
+    for (let k = 0; k < 28; k++) {
+      const x = ((k * 597) % r.w), y = 397 + (k * 47 % 120);
+      const d = 18 * Math.max(0, Math.sin(t * 2.1 + k * 0.73));
+      r.image('sparkle', x, y, d, d * 1.4);
+    }
+  }
+
   lobby(dt: number) {
     const { r, g } = this,
       t = g.globalT,
-      i = g.selected;
-    const span = r.right - r.left,
-      mid = r.left + Math.min(span * 0.244, 510);
-    const s = Math.min(1.04, span / 1500);
-    const W = r.w,
-      h = 916 + Math.sin(t * 0.55) * 5;
-    const splash = (hero: number, a: number) => {
-      const width = Math.max(W + 12, h * 1.777);
-      const height = Math.max(h, width / 1.96);
-      r.image(
-        'hero' + hero,
-        W / 2 + (W - width) * 0.09 + Math.sin(t * 0.31) * 3,
-        450 + (height - h) * 0.17,
-        width,
-        height,
-        { alpha: a },
-      );
-    };
-    this.fade = Math.min(1, this.fade + dt / 0.42);
-    if (this.fade < 1 && this.previous >= 0) splash(this.previous, 1);
-    splash(i, smooth(this.fade));
-    r.image('shade', W * 0.255, 450, W * 0.51, 900, { alpha: 0.35 });
-    r.image('dim', W / 2, 774, W, 260, { alpha: 0.85 });
-    r.image('dim', W / 2, 78, W, 160, { alpha: 0.37, flipY: true });
-    for (let k = 0; k < 48; k++) {
-      const phase = (k * 0.23812 + t * (0.043 + (k % 5) * 0.009)) % 1;
-      const x = ((k * 227.21) % W) + Math.sin(t * 0.7 + k) * 25 + phase * 48,
-        y = 940 - phase * 1010;
-      const a = Math.sin(phase * Math.PI) * (0.58 + 0.3 * Math.sin(k + t * 2));
-      const d = (k % 4) * 1.7 + 2;
-      r.image('halo', x, y, d * 6, d * 6, { alpha: a * 0.47, add: true, tint: accents[i] });
-      r.image('sparkle', x, y, d, d * 1.9, { rotation: 0.55 + k * 0.13, alpha: a, add: true });
-    }
-    const top = r.top + 57;
-    glyph(r, 'trophy', r.left + 66, top, 45, { tint: 0xffd178 });
-    r.text('夺冠', r.left + 96, top, 24, ivory, { align: 'left', serif: true });
-    r.text(g.wins, r.left + 163, top - 1, 30, gold, { ...bold, align: 'left' });
-    r.image('hairline', r.left + 123, top + 30, 157, 1.3, { alpha: 0.7 });
-    const gap = platform.touch ? 87 : 75,
-      d = platform.touch ? 70 : 60;
-    let right = r.actionsRight - d / 2 - 32;
+      i = g.selected,
+      mid = (r.left + r.right) / 2;
+    this.beach();
+    const span = r.right - r.left;
+    const top = r.top + 61;
+    panel(r, r.left + 127, top, 200, 68);
+    glyph(r, 'trophy', r.left + 69, top - 4, 46, { tint: 0xffdf52 });
+    r.text('夺冠', r.left + 123, top - 1, 23, ivory, bold);
+    r.text(g.wins, r.left + 182, top - 4, 31, gold, { ...bold, maxWidth: 47 });
+    const gap = platform.touch ? 92 : 83,
+      d = platform.touch ? 78 : 70;
+    let right = r.actionsRight - d / 2 - 26;
     if (!platform.mini) {
       this.icon('fullscreen', 'expand', right, top, d, async () => {
         if (!document.fullscreenEnabled) {
@@ -158,93 +157,86 @@ export class Interface {
     }
     this.icon('sound', g.muted ? 'mute' : 'sound', right, top, d, () => this.mute());
     this.icon('guide', 'guide', right - gap, top, d, () => this.open('guide'));
-    // Independent calligraphy textures retain sharp edges without platform fonts.
-    const u = mid - 24 * s,
-      cy = 205;
-    r.image('title', u + 2, cy + 6, 626 * s, 207 * s, { tint: 0x150e06, alpha: 0.78, rotation: -0.04 });
-    r.image('title', u, cy, 626 * s, 207 * s, {
-      rotation: -0.04,
-      filter: titleShimmer(r, g.globalT),
+
+    const titleWidth = Math.min(574, span * .428);
+    const titleY = 129 + 3 * Math.sin(t * 1.5);
+    r.image('lobby:logo', mid, titleY, titleWidth, titleWidth * 290 / 822, {
+      rotation: -.052, filter: titleShimmer(r, t),
     });
-    r.image('inkseal', mid + 274 * s, cy - 7, 38 * s, 74 * s, { rotation: 0.086 });
-    r.image('seal1', mid + 275 * s, cy - 22 * s, 30 * s, 38 * s, { rotation: 0.086 });
-    r.image('seal2', mid + 272 * s, cy + 8 * s, 30 * s, 38 * s, { rotation: 0.086 });
-    r.image('slogan', mid, 342, 306 * s, 46 * s);
-    r.image('$white', mid, 342, 6, 6, { rotation: 0.7854, tint: 0xffce65 });
-    for (const k of [-1, 1]) {
-      r.image('hairline', mid + k * 204 * s, 341, 98 * s, 2.2);
-      r.image('$white', mid + k * 166 * s, 341, 7, 7, { rotation: Math.PI / 4, tint: 0xffda8c });
-    }
-    const cardY = 486,
-      gapX = 128 * s;
+    const gapX = Math.min(350, (span - 92) / 4);
+    const scale = gapX / 350;
+    const stageY = 523;
+    this.fade = Math.min(1, this.fade + dt / .25);
     for (let j = 0; j < 4; j++) {
-      const x = mid + (j - 1.5) * gapX,
-        on = i === j;
-      const hot = this.add('hero' + j, x, cardY, 124 * s, 174 * s, () => this.select(j));
-      const v = s * (on ? 1.075 : hot ? 1.035 : 1),
-        y = cardY - (on ? 7 : hot ? 4 : 0);
-      if (on)
-        r.image('halo', x, y, 235 * v, 246 * v, { alpha: 0.59 + Math.sin(t * 2) * 0.08, add: true });
-      r.image('portrait' + j + Number(on), x, y, 110 * v, 142 * v, {
-        tint: on || hot ? 0xffffff : 0xe5e8ee,
-      });
-      r.image('name' + j, x, y + 46 * v, (j === 1 ? 55 : 81) * v, 34 * v);
+      const x = mid + (j - 1.5) * gapX;
+      const on = i === j;
+      const hot = this.add('hero' + j, x, 412, gapX - 6, 371, () => this.select(j));
+      const lift = on ? smooth(this.fade) : j === this.previous ? 1 - smooth(this.fade) : 0;
+      const y = stageY - 7 * lift - (hot ? 4 : 0);
+      const diameter = scale * (300 + 32 * lift + (hot ? 6 : 0));
+      const cy = y - diameter * .418 + 6 * Math.sin(t * 2.85 + j * 1.56);
       if (on) {
-        r.image('halo', x, y - 71 * v, 134 * v, 20 * v, { add: true });
-        r.image('sparkle', x - 23 * v, y - 71 * v, 44 * v, 44 * v, { add: true, rotation: t * 0.29 });
-        r.image('$white', x, y + 71 * v, 14 * v, 14 * v, { rotation: 0.7854, tint: 0xffd57f });
-        r.image('$white', x, y + 71 * v, 8 * v, 8 * v, { rotation: 0.7854, tint: 0xa32614 });
+        r.image('lobby:burst', x, cy + 18, diameter * 1.3, diameter * 1.14, {
+          alpha: .8, rotation: .08 * Math.sin(t * 1.6),
+        });
+      }
+      r.image('lobby:shadow', x, stageY + 48, gapX * .89, 55, { alpha: .23 });
+      r.image('lobby:stage' + j, x, y + 10, gapX * .9, 98 * scale);
+      const cheer = on && this.fade < 1;
+      const hop = cheer ? Math.sin(this.fade * Math.PI) : 0;
+      r.image((cheer ? 'cheer' : 'mascot') + j, x, cy - 18 * hop, diameter, diameter, {
+        rotation: .025 * Math.sin(t * 2.6 + j) - .08 * hop,
+      });
+      if (on) {
+        for (let a = 0; a < 4; a++) {
+          const sx = x + (a % 2 ? 1 : -1) * diameter * (.35 + a * .025);
+          const sy = cy - diameter * .28 + (a > 1 ? diameter * .42 : 0);
+          const size = 27 + Math.sin(t * 4 + a) * 10;
+          r.image('sparkle', sx, sy, size, size * 1.28);
+        }
+      }
+      const nameY = stageY + 62;
+      panel(r, x, nameY, on ? 209 : 168, 64, on ? 'active' : 'light');
+      r.text(g.CHARS[j].name, x - (on ? 16 : 0), nameY - 1, 31, ink, centerTitle);
+      if (on) {
+        badge(r, x + 67, nameY - 3, 41, 'aqua');
+        glyph(r, 'check', x + 67, nameY - 4, 34);
       }
     }
-    const modeHot = this.add('config', mid, 623, 460 * s, 74, () => this.open('settings'));
-    r.image('strip', mid, 622, 518 * s, 59, { alpha: modeHot ? 1 : 0.79 });
-    glyph(r, 'people', mid - 163 * s, 622, 38 * s, { tint: 0xfcd798 });
-    r.text(g.playerCount + ' 人混战', mid - 81 * s, 622, 25 * s, modeHot ? gold : ivory, centerTitle);
-    r.image('$white', mid - 8 * s, 622, 6, 6, { rotation: 0.7854, tint: 0xffcd80 });
-    r.text(
-      g.gameMode === 'standard' ? '标准模式' : '快速模式',
-      mid + 67 * s,
-      622,
-      25 * s,
-      modeHot ? gold : ivory,
-      centerTitle,
-    );
-    glyph(r, 'settings', mid + 159 * s, 623, 38 * s, { tint: 0xffce7c });
-    const ty = Math.min(735, r.bottom - 85);
-    const hot = this.add('start', mid, ty, 483 * s, 110, () => this.start());
-    const k = s * (this.pressed?.id === 'start' ? 0.96 : hot ? 1.035 : 1);
-    r.image('halo', mid, ty, 649 * k, 230 * k, {
-      alpha: hot ? 0.91 : 0.54 + 0.09 * Math.sin(t * 2.5),
-      add: true,
-    });
-    r.image('cta', mid, ty, 528 * k, 114 * k);
-    r.image('start', mid, ty + 3, 228 * k, 58 * k, { tint: 0x5f0d09 });
-    r.image('start', mid, ty, 228 * k, 58 * k);
-    r.image('halo', mid, ty - 47 * k, 343 * k, 13 * k, { alpha: 0.83, add: true });
-    r.image('sparkle', mid + Math.sin(t * 0.64) * 137 * k, ty - 49 * k, 48, 29, {
-      alpha: 0.66,
-      add: true,
-    });
-    const infoX = r.right - 199,
-      infoY = r.bottom - 115;
-    const infoHot = this.add('detail', infoX, infoY, 382, 158, () => this.open('detail'));
-    const ix = infoX + 14 * (1 - smooth(this.fade));
-    r.image('strip', ix, infoY + 6, 515, 153, { alpha: infoHot ? 1 : 0.85 });
-    r.image('name' + i, ix - 24, infoY - 21, i === 1 ? 128 : 193, 79);
-    glyph(r, 'info', ix + (i === 1 ? 67 : 103), infoY - 20, 39, { tint: 0xffdc8c });
-    r.image('hairline', ix, infoY + 16, 326, 2);
-    r.text(g.CHARS[i].weapon + '  ·  ' + g.CHARS[i].skill, ix, infoY + 45, 24, gold, centerTitle);
-    if (t < this.until) r.text(this.toast, W / 2, 100, 26, ivory, { stroke: '#071721' });
+
+    const ty = Math.min(786, r.bottom - 69);
+    const infoY = (ty + 541) / 2;
+    const infoHot = this.add('detail', mid, infoY, 510, 66, () => this.open('detail'));
+    panel(r, mid, infoY, 510, 62, infoHot ? 'active' : 'dark');
+    r.text(g.CHARS[i].weapon + '   ·   ' + g.CHARS[i].skill, mid - 55, infoY - 1, 26,
+      infoHot ? ink : ivory, { ...bold, maxWidth: 292 });
+    r.text('图鉴  ›', mid + 169, infoY - 1, 26, infoHot ? ink : gold, bold);
+
+    const configX = mid - 250, startX = mid + 201;
+    const modeHot = this.add('config', configX, ty, 374, 92, () => this.open('settings'));
+    panel(r, configX, ty, 374, 92, modeHot ? 'active' : 'light');
+    r.text(g.playerCount + ' 人混战  ·  ' + (g.gameMode === 'standard' ? '标准' : '快速'),
+      configX - 22, ty - 3, 30, ink, centerTitle);
+    badge(r, configX + 133, ty - 5, 53);
+    glyph(r, 'settings', configX + 133, ty - 7, 44);
+    const hot = this.add('start', startX, ty, 458, 116, () => this.start());
+    const by = ty + (this.pressed?.id === 'start' ? 6 : hot ? -6 : 0);
+    panel(r, startX, by, 458, 116, 'cta');
+    r.text('开始对战', startX - 28, by - 1, 49, ivory, { ...centerTitle, stroke: '#a62d42' });
+    glyph(r, 'arrow', startX + 130, by - 5, 62);
+    glyph(r, 'arrow', startX + 157, by - 5, 62, { alpha: .55 });
+    r.image('sparkle', startX - 166, by - 43, 34, 40, { rotation: t });
+    if (t < this.until) r.text(this.toast, mid, 220, 26, ivory, { stroke: ink });
     if (this.sheet) this.drawSheet();
   }
   shade(x: number, y: number, w: number, h: number, title: string) {
     const r = this.r;
     this.buttons = [];
-    r.rect(0, 0, r.w, r.h, '#020d16', 0.78);
+    r.rect(0, 0, r.w, r.h, ink, 0.64);
     panel(r, x, y, w, h, 'modal', 0.99);
     if (title) {
-      r.text(title, x, y - h / 2 + 68, 42, gold, centerTitle);
-      r.image('hairline', x, y - h / 2 + 115, w - 80, 2);
+      panel(r, x, y - h / 2 + 48, 346, 92, 'active');
+      r.text(title, x, y - h / 2 + 46, 37, ink, centerTitle);
     }
   }
   drawSheet() {
@@ -262,7 +254,7 @@ export class Interface {
     this.icon('close', 'close', x + 372, 164, 57, close);
     if (sheet === 'settings') {
       const label = (s: string, y: number) =>
-        r.text(s, x - 326, y, 27, ivory, { align: 'left', ...centerTitle });
+        r.text(s, x - 326, y, 27, ink, { align: 'left', ...centerTitle });
       label('对局人数', 276);
       for (let i = 2; i <= 6; i++)
         this.button(
@@ -345,19 +337,18 @@ export class Interface {
         },
         g.reducedShake,
       );
-      r.text('单人对战 ' + (g.playerCount - 1) + ' 名电脑对手，先赢两回合夺冠', x, 658, 23, '#c4d7c9');
+      r.text('单人对战 ' + (g.playerCount - 1) + ' 名电脑对手，先赢两回合夺冠', x, 658, 23, sea);
     } else if (sheet === 'detail') {
       const c = g.CHARS[g.selected];
       prepareArt(r);
       const { actor, name, time } = previewPose(g, this.demoStart);
       const cx = x - 224,
         cy = 416,
-        tint = accents[g.selected],
+        tint = parseInt(accents[g.selected].slice(1), 16),
         t = g.globalT;
       const casting = name === 'charge' || name === 'skill' || name === 'parry' || name === 'recall';
-      r.image('halo', cx, cy, 420, 420, { alpha: 0.7, add: true, tint });
-      r.image('arena:sigil', cx, cy, 329, 329, { alpha: 0.41, add: true, tint, rotation: t * 0.19 });
-      r.image('arena:base', cx, cy + 124, 234, 50, { alpha: 0.72, add: true, tint });
+      r.image('lobby:burst', cx, cy, 395, 395, { rotation: t * .19 });
+      r.image('lobby:stage' + g.selected, cx, cy + 125, 259, 74);
       if (casting) drawAura(r, cx, cy, 354, t, tint, 0.88, name === 'recall');
       for (let i = 0; i < 14; i++) {
         const k = (i * 0.61 + t * 0.38) % 1;
@@ -365,7 +356,7 @@ export class Interface {
           py = cy + 146 - k * 257;
         r.image('sparkle', px, py, 15, 15, { alpha: Math.sin(k * Math.PI) * 0.87, add: true, tint });
       }
-      actor.draw(r, cx, cy, 276, 1);
+      drawMascot(r, actor, g.selected, cx, cy, 276, 1);
       const mount = actor.mount(cx, cy, 276, 1, undefined, 1.54);
       const flight =
         name === 'throw'
@@ -394,7 +385,7 @@ export class Interface {
           alpha: 0.65 + 0.22 * Math.sin(time * 15),
         });
       }
-      r.image('name' + g.selected, cx, 613, c.name.length * 48, 64);
+      r.text(c.name, cx, 613, 40, ink, centerTitle);
       for (const dir of [-1, 1]) {
         const px = cx + dir * 132;
         const hot = this.add(dir < 0 ? 'prevHero' : 'nextHero', px, 613, 69, 74, () =>
@@ -416,20 +407,20 @@ export class Interface {
         false,
         70,
       );
-      if (playing) r.text(motionNames[name], x, 726, 27, jade, centerTitle);
+      if (playing) r.text(motionNames[name], x, 726, 27, sea, centerTitle);
       this.button('done', '选 定', x + 224, 725, 254, close, true, 70);
       const line = (msg: string, y: number, col: string, size = 26) =>
         r.text(msg, x - 28, y, size, col, { align: 'left', maxWidth: 405 });
-      line('本命神兵   ' + c.weapon, 285, gold, 31);
-      line('天赋   ' + c.passive, 352, ivory);
-      r.image('hairline', x + 154, 395, 434, 2);
-      line('神技   ' + c.skill + '   ·   ' + c.cd + ' 秒', 451, jade, 29);
-      line(c.desc, 516, ivory);
-      line(c.tip, 579, gold);
+      line('本命神兵   ' + c.weapon, 285, coral, 31);
+      line('天赋   ' + c.passive, 352, ink);
+      r.rect(x - 28, 395, 394, 3, ink, .15);
+      line('神技   ' + c.skill + '   ·   ' + c.cd + ' 秒', 451, sea, 29);
+      line(c.desc, 516, ink);
+      line(c.tip, 579, coral);
     } else {
       const hints = platform.touch
         ? [
-            ['移动', '左侧摇杆移动，拖动右侧空白处调整朝向。'],
+            ['移动', '摇杆移动，拖动空白处调整朝向。'],
             ['投掷', '按住神兵键蓄力，拖动瞄准，松手投出。'],
             ['召回', '侧移后再点神兵键，让回程穿过对手。'],
             ['反击', '迎面挥击可弹反，闪避能躲开追击。'],
@@ -442,13 +433,13 @@ export class Interface {
             ['反击', 'J 迎面挥击弹反，空格闪避，Q 使用神技。'],
             ['夺兵', 'E 拾回或扣押敌兵 5 秒，也能拾取法宝，R 使用。'],
           ];
-      hints.push(['双阙', '过桥抢法宝，踏青阵加速。神兵能飞越云隙。']);
+      hints.push(['三岛', '过桥抢法宝，踏青阵加速。神兵能飞越海面。']);
       hints.forEach(([label, msg], i) => {
         const y = 258 + i * 65;
-        r.text(label, x - 331, y, 29, gold, centerTitle);
-        r.text(msg, x - 252, y, 25, ivory, { align: 'left', maxWidth: 637 });
+        r.text(label, x - 331, y, 29, coral, centerTitle);
+        r.text(msg, x - 252, y, 25, ink, { align: 'left', maxWidth: 637 });
       });
-      r.text('先赢两回合夺冠  ·  空手连击两次可击落对手神兵', x, 652, 25, jade);
+      r.text('先赢两回合夺冠  ·  空手连击两次可击落对手神兵', x, 652, 25, sea);
     }
     if (sheet !== 'detail')
       this.button('done', sheet === 'guide' ? '明白了' : '确 定', x, 730, 320, close, true, 70);
@@ -468,7 +459,7 @@ export class Interface {
       x,
       301,
       25,
-      ivory,
+      ink,
     );
     this.button('resume', '继续对局', x, 392, 464, () => g.resumeGame(), true, 82);
     this.button('mute', g.muted ? '音效已关闭' : '音效已开启', x - 122, 491, 224, () => this.mute());
@@ -478,115 +469,81 @@ export class Interface {
     this.button('restart', '重新挑战', x, 581, 464, () => this.start());
     this.button('menu', '返回选将', x, 672, 464, () => this.menu());
   }
+  get panoramicResult() {
+    return this.g.state === 'matchover' && this.g.roundWinner !== null &&
+      this.r.right - this.r.left >= 1220;
+  }
+
   result() {
-    const { r, g } = this,
-      win = g.roundWinner === 0,
-      tie = g.roundWinner === null;
+    const { r, g } = this;
     const final = g.state === 'matchover';
+    const win = g.roundWinner === 0;
     const winner = g.roundWinner === null ? undefined : g.players[g.roundWinner];
-    const panoramic = final && winner !== undefined && r.right - r.left >= 1460;
-    const x = panoramic ? r.left + 454 : r.w / 2;
-    const who = win ? '你' : winner ? '0' + (winner.id + 1) + ' 号 · ' + g.CHARS[winner.char].name : '';
-    const top = final ? 60 : 150;
+    const panoramic = this.panoramicResult && winner;
+    const x = panoramic ? r.left + 460 : (r.left + r.right) / 2;
+    const top = final ? 60 : 148;
     if (panoramic) {
-      // Award scene. Keep the winner visible alongside the local player's stats.
-      const width = Math.max(1640, r.w * 1.02);
-      r.image('hero' + winner.char, r.w / 2 + 6, 445, width, Math.max(929, width / 2));
-      r.image('dim', r.w / 2, 740, r.w, 330);
-      r.image('shade', r.w * 0.32, 450, r.w * 0.64, 900);
-      panel(r, x, 450, 822, 780, 'modal', 0.955);
-      const cx = r.right - 232,
-        cy = r.bottom - 125;
-      r.image('strip', cx, cy, 540, 165);
-      r.text('本 局 魁 首', cx, cy - 41, 24, gold, centerTitle);
-      r.image('hairline', cx, cy - 12, 276, 2);
-      r.image('name' + winner.char, cx, cy + 30, winner.char === 1 ? 116 : 174, 74);
-      for (let i = 0; i < 25; i++) {
-        const t = (g.globalT * 0.1 + i * 0.371) % 1;
-        const px = 875 + ((i * 273) % (r.w - 900)) + Math.sin(t * 3 + i) * 42,
-          py = 890 - t * 910;
-        r.image('sparkle', px, py, 8 + (i % 8), 19 + (i % 6), {
-          alpha: Math.sin(t * Math.PI),
-          rotation: i + t,
-          add: true,
+      this.beach();
+      const heroX = (x + 430 + r.right) / 2;
+      const size = Math.min(530, r.right - x - 432);
+      r.image('lobby:burst', heroX, 393, size * 1.4, size * 1.4, { rotation: g.globalT * .23 });
+      r.image('lobby:stage' + winner.char, heroX, 588, size * .93, size * .29);
+      r.image('mascot' + winner.char, heroX, 583 - size * .42 + Math.sin(g.globalT * 3) * 10, size, size);
+      panel(r, heroX, 707, 304, 80);
+      glyph(r, 'trophy', heroX - 107, 702, 50, { tint: 0xffdd34 });
+      r.text('冠军  ' + g.CHARS[winner.char].name, heroX + 23, 702, 29, gold, centerTitle);
+      for (let i = 0; i < 55; i++) {
+        const px = (i * 271) % r.w + 36 * Math.sin(g.globalT + i);
+        const py = (i * 399 + 123 * g.globalT) % 945 - 24;
+        r.image('$white', px, py, 11, 16, {
+          tint: parseInt(accents[i % 4].slice(1), 16), rotation: i + g.globalT * 3,
         });
       }
-    } else this.shade(x, 450, 928, 900 - top * 2, '');
-    r.text(final ? '封 神 战 报' : '第 ' + g.round + ' 回 合', x, top + 56, 29, gold, centerTitle);
-    r.image('hairline', x, top + 89, 690, 2);
-    r.image('halo', x, top + 156, 550, 219, {
-      alpha: win ? 0.77 : 0.28,
-      add: true,
-      tint: win ? 0xffda58 : 0x82e0f7,
-    });
-    if (tie) r.text('同归于尽', x, top + 160, 61, ivory, centerTitle);
-    else {
-      const entry = final || g.reducedShake ? 1 : smooth((4 - g.roundEndT) * 3.6);
-      const scale = 1.5 - entry * 0.5;
-      r.image(win ? 'victory' : 'loss', x, top + 162, 189 * scale, 122 * scale, {
-        tint: win ? 0xffdb81 : 0xcfe6ea,
-        alpha: entry,
-      });
-      if (win)
-        r.image('sparkle', x + 80 + Math.sin(g.globalT) * 7, top + 113, 40, 40, {
-          rotation: g.globalT * 0.57,
-          add: true,
-        });
+      panel(r, x, 450, 850, 780, 'modal');
+    } else {
+      this.shade(x, 450, 850, 900 - top * 2, '');
     }
-    r.text(
-      tie ? '本回合不计分' : who + (final ? '  率先赢下两回合' : '  赢得本回合'),
-      x,
-      top + 245,
-      27,
-      ivory,
-    );
+    const head = final ? '封神战报' : '第 ' + g.round + ' 回合';
+    const verdict = !winner ? '同归于尽' : win ? (final ? '夺冠啦！' : '拿下一局！') :
+      final ? '挑战结束' : '惜败一局';
+    panel(r, x, top + 49, 310, 79, 'dark');
+    r.text(head, x, top + 47, 30, ivory, centerTitle);
+    const k = final || g.reducedShake ? 1 : smooth((4 - g.roundEndT) * 3.6);
+    r.text(verdict, x, top + 151, 64 + Math.round(12 * (1 - k)), win ? coral : sea, centerTitle);
+    const who = win ? '你' : winner ? '0' + (winner.id + 1) + ' 号 · ' + g.CHARS[winner.char].name : '';
+    r.text(winner ? who + (final ? '  率先赢下两回合' : '  赢得本回合') : '本回合不计分',
+      x, top + 222, 27, ink, bold);
     const detail = final ? '本局称号  ·  ' + g.matchTitle() : g.deathReason();
-    if (detail) r.text(detail, x, top + 291, 26, win ? gold : jade);
+    if (detail) r.text(detail, x, top + 269, 26, sea);
     if (final) {
       const data = g.matchStats[0];
       const stats: [string, number][] = [
-        ['伤害', data.damage],
-        ['命中', data.hits],
-        ['淘汰', data.kills],
-        ['弹反', data.parries],
-        ['拾取', data.pickups],
-        ['胜局', data.rounds],
+        ['伤害', data.damage], ['命中', data.hits], ['淘汰', data.kills],
+        ['弹反', data.parries], ['拾取', data.pickups], ['胜局', data.rounds],
       ];
+      panel(r, x, 439, 761, 125, 'light');
       stats.forEach(([label, n], j) => {
-        const dx = x + (j - 2.5) * 132;
-        r.text(label, dx, 424, 24, '#b8cecc');
-        r.text(n, dx, 472, 36, gold, bold);
+        const dx = x + (j - 2.5) * 122;
+        r.text(label, dx, 412, 24, sea, bold);
+        r.text(n, dx, 459, 36, ink, bold);
       });
-      r.image('hairline', x, 516, 782, 2);
     }
+    const columns = Math.min(3, g.players.length);
     g.players.forEach((player, j) => {
-      const columns = Math.min(3, g.players.length);
-      const dx = x + ((j % columns) - (columns - 1) / 2) * 261,
-        dy = (final ? 570 : 513) + Math.floor(j / columns) * 65;
-      r.image('portrait' + player.char + '0', dx - 91, dy, 43, 55);
-      r.text(
-        (j ? '0' + (j + 1) + ' 号' : '你') + '  ·  ' + g.scores[j] + ' 胜',
-        dx + 18,
-        dy,
-        24,
-        j === g.roundWinner ? gold : ivory,
-      );
+      const dx = x + ((j % columns) - (columns - 1) / 2) * 256;
+      const dy = (final ? 553 : 489) + Math.floor(j / columns) * 71;
+      panel(r, dx, dy, 237, 65, j === g.roundWinner ? 'active' : 'light');
+      r.image('face' + player.char, dx - 76, dy - 4, 62, 62);
+      r.text((j ? '0' + (j + 1) + ' 号' : '你') + '  ·  ' + g.scores[j] + ' 胜',
+        dx + 25, dy - 1, 24, ink, bold);
     });
     if (final) {
       this.button('rematch', '再来一局', x - 181, 743, 326, () => this.start(), true, 78);
       this.button('menu', '返回选将', x + 181, 743, 326, () => this.menu(), false, 78);
     } else {
-      const label = g.roundWinner !== null && g.scores[g.roundWinner] >= 2 ? '查看战报' : '下一回合';
-      this.button(
-        'next',
-        label + '  ·  ' + Math.ceil(g.roundEndT) + ' 秒',
-        x,
-        666,
-        390,
-        () => g.nextRound(),
-        true,
-        78,
-      );
+      const label = winner && g.scores[winner.id] >= 2 ? '查看战报' : '下一回合';
+      this.button('next', label + '  ·  ' + Math.ceil(g.roundEndT) + ' 秒',
+        x, 664, 390, () => g.nextRound(), true, 78);
     }
   }
 }

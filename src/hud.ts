@@ -3,11 +3,10 @@ import type { Scene } from './render.js';
 import type { Interface } from './interface.js';
 import type { Layout, Control } from './input.js';
 import type { Glyph, BadgeStyle } from './ornament.js';
-import { badge, glyph, gold, ivory, jade, panel } from './ornament.js';
+import { badge, glyph, gold, ivory, jade, panel, ink } from './ornament.js';
 import { controls } from './input.js';
 import { arenaProjection } from './projection.js';
-const dark = '#04131b';
-const outline = { stroke: dark, weight: 'bold' } as const;
+const outline = { stroke: ink, weight: 'bold' } as const;
 const left = { align: 'left', weight: 'bold' } as const;
 function guidance(r: Scene, g: Game, p: Player) {
   const { z, X, Y } = arenaProjection(r, g);
@@ -32,15 +31,10 @@ function guidance(r: Scene, g: Game, p: Player) {
         const start = Math.max(remaining, 0),
           end = Math.min(remaining + 11, d);
         if (end <= start) continue;
-        r.line(
-          X(a.x) + (dx * start) / d,
-          Y(a.y) + (dy * start) / d,
-          X(a.x) + (dx * end) / d,
-          Y(a.y) + (dy * end) / d,
-          3,
-          color,
-          0.9,
-        );
+        const x = X(a.x) + (dx * start) / d, y = Y(a.y) + (dy * start) / d;
+        const tx = X(a.x) + (dx * end) / d, ty = Y(a.y) + (dy * end) / d;
+        r.line(x, y, tx, ty, 8, ink, 0.84);
+        r.line(x, y, tx, ty, 4, color);
       }
       remaining -= d;
       if (remaining > 7) remaining -= 18;
@@ -99,39 +93,50 @@ function weaponStatus(p: Player, w: Weapon) {
   );
 }
 function bar(r: Scene, g: Game, p: Player) {
-  const w = g.ownW(p),
-    ch = g.CHARS[p.char];
-  const x = r.left + 18,
-    y = r.top + 9;
-  panel(r, x + 163, y + 51, 326, 102, 'dark', 0.92);
-  r.image('portrait' + p.char + '0', x + 48, y + 51, 72, 91);
-  r.text(ch.name, x + 100, y + 24, 24, ivory, left);
-  r.text('胜 ' + g.scores[p.id], x + 304, y + 24, 20, gold, { align: 'right' });
-  const step = 206 / p.maxHp;
-  for (let i = 0; i < p.maxHp; i++) {
-    const filled = i < p.hp;
-    r.rect(x + 100 + i * step, y + 47, step - 4, 13, filled ? '#4ad3a3' : '#425453');
-    if (filled) r.rect(x + 100 + i * step, y + 47, step - 4, 3, '#cdffdf');
+  const w = g.ownW(p), ch = g.CHARS[p.char];
+  const x = r.left + 23, y = r.top + 10;
+  panel(r, x + 160, y + 54, 320, 102);
+  badge(r, x + 48, y + 53, 106, 'aqua');
+  r.image('face' + p.char, x + 48, y + 51, 94, 94);
+  r.text(ch.name, x + 108, y + 25, 24, ivory, left);
+  glyph(r, 'trophy', x + 262, y + 24, 26);
+  r.text(g.scores[p.id], x + 287, y + 25, 22, gold, outline);
+  for (const filled of [false, true]) {
+    r.paint('hud:heart' + filled, 64, 64, (c) => {
+      c.beginPath();
+      c.moveTo(32, 58);
+      c.bezierCurveTo(-27, 19, 18, -11, 32, 15);
+      c.bezierCurveTo(46, -11, 91, 19, 32, 58);
+      c.fillStyle = filled ? '#ff5266' : '#142f54';
+      c.fill();
+      c.strokeStyle = filled ? '#ffdec2' : '#4475a1';
+      c.lineWidth = 4;
+      c.stroke();
+      if (filled) {
+        c.beginPath();
+        c.arc(18, 18, 6, 0, Math.PI * 2);
+        c.fillStyle = ivory;
+        c.fill();
+      }
+    });
   }
-  r.text(ch.weapon + ' · ' + weaponStatus(p, w), x + 100, y + 82, 20, gold, {
-    align: 'left',
-    maxWidth: 216,
+  for (let i = 0; i < p.maxHp; i++) {
+    r.image('hud:heart' + (i < p.hp), x + 122 + i * 37, y + 53, 33, 33);
+  }
+  r.text(ch.weapon + ' · ' + weaponStatus(p, w), x + 108, y + 81, 19, jade, {
+    ...left, maxWidth: 203,
   });
-  const cx = (r.left + r.right) / 2,
-    zone = g.zone;
+  const cx = (r.left + r.right) / 2, zone = g.zone;
   if (!zone) return;
   const delta = Math.ceil(zone.shrinkAt - g.roundT);
-  r.image('strip', cx, y + 51, 568, 102);
-  r.image('hairline', cx, y + 57, 464, 2);
-  r.text('第 ' + g.round + ' 回合', cx - 134, y + 29, 24, ivory, { serif: true, weight: 'bold' });
-  r.text(g.fmt(g.roundT), cx, y + 28, 34, gold, outline);
-  r.text('存活 ' + g.aliveCount() + '/' + g.playerCount, cx + 134, y + 29, 24, ivory, {
-    serif: true,
-    weight: 'bold',
-  });
+  panel(r, cx, y + 36, 440, 63, 'light');
+  r.text('第 ' + g.round + ' 回合', cx - 141, y + 32, 24, ink, { weight: 'bold' });
+  r.text('存活 ' + g.aliveCount() + '/' + g.playerCount, cx + 141, y + 32, 24, ink, { weight: 'bold' });
+  panel(r, cx, y + 35, 145, 70);
+  r.text(g.fmt(g.roundT), cx, y + 30, 34, gold, outline);
   // Keep messages in the header instead of covering the edges of the arena.
   const message = g.feed[0];
-  const ty = y + 79;
+  const ty = y + 94;
   const shrinking = zone.shrinking || delta <= 10;
   if (shrinking) {
     const alert = zone.shrinking
@@ -152,7 +157,7 @@ function bar(r: Scene, g: Game, p: Player) {
       : ['WASD 移动，鼠标瞄准', '按住鼠标左键蓄力，松开投掷', '侧移后再点左键，召回也能伤敌'];
     r.text(tips[g.tutorialStep], cx, ty, 22, ivory, outline);
   } else {
-    r.text('云海 · 双阙', cx, ty, 23, jade, { ...outline, serif: true });
+    r.text('晴浪三岛', cx, ty, 24, ivory, outline);
   }
 }
 function touchHud(r: Scene, g: Game, p: Player, L: Layout) {
@@ -207,20 +212,17 @@ function keysHud(r: Scene, g: Game, p: Player) {
     ['R', p.artifact || '法宝'],
   ];
   const widths = [151, 206, 158, 144, 171, 111, 119];
-  const y = r.bottom - 49;
+  const y = r.bottom - 43;
   const half = widths.reduce((a, b) => a + b) * 0.5;
-  let x = r.w / 2 - half;
-  r.image('strip', r.w / 2, y, half * 2 + 460, 81, { alpha: 0.98 });
-  r.image('hairline', r.w / 2, y - 40, half * 2 + 160, 2, { alpha: 0.71 });
+  const mid = (r.left + r.right) / 2;
+  let x = mid - half;
+  panel(r, mid, y + 4, half * 2 + 38, 74);
   list.forEach(([key, label, cd = 0], i) => {
     const w = [77, 91, 41, 63, 41, 41, 41][i];
     const active = cd > 0 || (i === 5 && !g.getPickup(p)) || (i === 6 && !p.artifact);
-    panel(r, x + w / 2, y, w, 41, 'dark', active ? 0.6 : 1);
-    r.text(key, x + w / 2, y, 19, gold, outline);
-    r.text(cd > 0 ? cd.toFixed(1) + ' 秒' : label, x + w + 10, y, 20, active ? '#9aa8a7' : ivory, {
-      align: 'left',
-      stroke: dark,
-    });
+    panel(r, x + w / 2, y, w, 42, i === 1 ? 'active' : 'light', active ? 0.6 : 1);
+    r.text(key, x + w / 2, y - 3, 19, ink, { weight: 'bold' });
+    r.text(cd > 0 ? cd.toFixed(1) + ' 秒' : label, x + w + 10, y, 20, active ? '#bddeed' : ivory, left);
     x += widths[i];
   });
 }
@@ -243,14 +245,13 @@ export function hud(ui: Interface) {
     const n = Math.max(1, Math.min(3, Math.ceil(g.roundEndT)));
     const u = g.roundEndT % 1,
       y = arenaProjection(r, g).oy;
-    r.image('strip', mid, y, 156, 76, { alpha: 0.62 });
-    r.image('halo', mid, y, 172, 135, { alpha: 0.54, add: true });
-    r.image('arena:sigil', mid, y, 107, 107, { alpha: 0.66, rotation: g.globalT * 0.8, add: true });
-    r.text(n, mid, y - 3, 58 + Math.round(u * 5), ivory, { ...outline, serif: true });
-    r.image('strip', mid, footer, 890, 50);
-    r.text('青阵加速', mid - 226, footer, 24, jade, outline);
-    r.text('金墙反弹', mid - 80, footer, 24, gold, outline);
-    r.text('人走桥上，神兵可飞越云隙', mid + 154, footer, 24, ivory, outline);
+    const d = 92 + 32 * u ** 4;
+    r.image('arena:burst', mid, y, d * 1.35, d * 1.35, { rotation: u * 0.46 });
+    r.text(n, mid, y - 1, Math.round(d * 0.71), ivory, outline);
+    panel(r, mid, footer, 764, 54);
+    r.text('青阵加速', mid - 278, footer - 3, 24, jade, outline);
+    r.text('金墙反弹', mid - 120, footer - 3, 24, gold, outline);
+    r.text('人走桥上，神兵可飞越海面', mid + 160, footer - 3, 24, ivory, outline);
   } else if (!h.alive) {
     r.image('strip', mid, footer, 1240, 54);
     r.text(g.deathReason() + '  ·  观战 ' + g.CHARS[p.char].name, mid - 190, footer, 23, ivory, {

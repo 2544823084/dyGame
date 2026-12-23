@@ -405,7 +405,7 @@ test('背后、远处和墙后均可见，投掷仍受墙体阻挡', () => {
   assert.equal(g.visible(p, q), false);
 });
 
-test('云隙拦住角色但允许飞行神兵越过，落地时回到可拾取处', () => {
+test('海面拦住角色但允许飞行神兵越过，落地时回到可拾取处', () => {
   const g = practice();
   const [p, q] = g.players;
   const bank = g.map.height / 2;

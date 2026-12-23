@@ -90,7 +90,7 @@ export class Scene {
         width: 32,
         height: 32,
         antialias: false,
-        backgroundColor: 0x061c24,
+        backgroundColor: 0x173455,
         backgroundAlpha: 1,
         autoDensity: false,
         resolution: 1,
@@ -166,7 +166,7 @@ export class Scene {
       const resource =
         'getContext' in source ? new CanvasResource(source) : new BaseImageResource(source);
       resource.internal = true;
-      texture = new Texture(new BaseTexture(resource, { mipmap: MIPMAP_MODES.OFF }));
+      texture = new Texture(new BaseTexture(resource, { mipmap: MIPMAP_MODES.POW2 }));
     }
     const asset = { w, h, texture, source };
     this.textures.set(key, asset);
@@ -189,7 +189,7 @@ export class Scene {
     if (this.ctx) {
       const c = this.ctx;
       c.setTransform(1, 0, 0, 1, 0, 0);
-      c.fillStyle = '#061c24';
+      c.fillStyle = '#173455';
       c.fillRect(0, 0, p.canvas.width, p.canvas.height);
       c.translate(this.stage.x, this.stage.y);
       c.rotate(this.stage.rotation);
@@ -304,10 +304,10 @@ export class Scene {
   end() {
     // Hide the outer overscan of the animated splash on unusual aspect ratios.
     if (this.offsetX > 0.1 || this.offsetY > 0.1) {
-      this.rect(-5000, -5000, 5000, 10900, '#061c24');
-      this.rect(this.w, -5000, 5000, 10900, '#061c24');
-      this.rect(0, -5000, this.w, 5000, '#061c24');
-      this.rect(0, 900, this.w, 5000, '#061c24');
+      this.rect(-5000, -5000, 5000, 10900, '#173455');
+      this.rect(this.w, -5000, 5000, 10900, '#173455');
+      this.rect(0, -5000, this.w, 5000, '#173455');
+      this.rect(0, 900, this.w, 5000, '#173455');
     }
     if (this.gpu) {
       for (let i = this.count; i < this.pool.length; i++) this.pool[i].visible = false;

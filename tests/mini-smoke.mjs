@@ -266,12 +266,13 @@ async function run(target) {
     assert.equal(result.state, 'paused');
     assert.equal(result.width, 1050);
     assert.ok(result.draws > 0);
+    assert.equal(result.images, 0, '角色和场景应直接绘制，无需外部图片');
     assert.deepEqual(result.errors, []);
     for (const src of result.audio) await access(resolve(base, src));
     assert.deepEqual(failures, []);
     console.log(
       name +
-        ' WebGL1 通过，贴图 ' +
+        ' WebGL1 通过，外部图片 ' +
         result.images +
         ' 张，绘制 ' +
         result.draws +

@@ -1,6 +1,6 @@
 import type { Wall } from './game-types.js';
 
-// 云海·双阙。中央方台、两座侧台和六座桥共用这套几何，单位为米。
+// 晴浪三岛。中央方台、两座侧台和六座桥共用这套几何，单位为米。
 export function battlefield(count: number) {
   const [width, height] = [[66, 36], [70, 38], [74, 40], [80, 44], [90, 50]][count - 2];
   const half = height / 2;
@@ -15,7 +15,7 @@ export function battlefield(count: number) {
   const pads = [];
   const itemSpawns = [];
   for (const side of [-1, 1] as const) {
-    // 玩家只能过桥，飞行中的神兵可以横穿云隙。
+    // 玩家只能过桥，飞行中的神兵可以横穿海面。
     let start = -half;
     for (const end of [...bridges.map((y) => y - bridgeHalf), half]) {
       gaps.push({ x: side < 0 ? -wing : half, y: start, w: span, h: end - start });

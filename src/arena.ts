@@ -1,7 +1,9 @@
+import { drawMascot } from './mascots.js';
+import { drawIslands, drawObstacle } from './islands.js';
 import { arenaProjection } from './projection.js';
 import { samplePlayer } from './actors.js';
 import type { Scene } from './render.js';
-import type { Game, Player, Weapon, Wall, Point, Artifact, Thunder, Zone, Phantom } from './game.js';
+import type { Game, Player, Weapon, Point, Artifact, Thunder, Zone, Phantom } from './game.js';
 import { drawAura, drawBolt } from './shaders.js';
 import { prepareArt } from './arena-art.js';
 
@@ -16,7 +18,7 @@ interface ArenaView extends ReturnType<typeof arenaProjection> {
 
 const TAU = Math.PI * 2;
 const { cos, sin, min, max, abs, hypot, atan2 } = Math;
-const colors = [0xffb943, 0xff7545, 0x7aeaff, 0xca90ff];
+const colors = [0xffa22c, 0xff5167, 0x229bff, 0xab65fb];
 const limit = (n: number) => min(1, max(0, n));
 const hex = (s: string) => parseInt(s.slice(1, 7), 16);
 
@@ -41,68 +43,6 @@ function sigil(
 
 function flare(r: Scene, x: number, y: number, w: number, tint: number, alpha: number, rotation = 0) {
   r.image('arena:flare', x, y, w, w / 4, { rotation, tint, alpha, add: true });
-}
-
-function ground(v: ArenaView) {
-  const { r, g, ox, oy, z, t, X, Y } = v;
-  const { map } = g;
-  const sky = max(r.w, (r.h * 16) / 9);
-  r.image('sky', r.w / 2, r.h / 2, sky, (sky * 9) / 16, { tint: 0x92c9d4 });
-  r.rect(0, 0, r.w, r.h, '#001621', 0.26);
-  r.image('arena:vignette', r.w / 2, r.h / 2, r.w, r.h);
-  const h = map.height * z;
-  function island(key: string, x: number, w: number) {
-    const l = x - w / 2, y = oy - h / 2;
-    r.rect(l - 3, y + 9, w + 6, h + 8, '#031921', 0.85);
-    r.rect(l - 2, y + 4, w + 4, h + 6, '#87603b');
-    r.rect(l - 2, y - 2, w + 4, h + 8, '#152a2c');
-    r.image(key, x, oy, w, h);
-    r.rect(l, y, w, h, '#001920', 0.15);
-  }
-  island('floor', ox, h);
-  for (const side of [-1, 1]) {
-    const edge = map.width / 2;
-    island('arena:wing', X(side * (edge + map.wing) / 2), (edge - map.wing) * z);
-    const gap = map.wing - map.height / 2;
-    const cx = X(side * (map.wing - gap / 2));
-    for (const y of map.bridges) {
-      const w = (gap + 1.6) * z, bh = map.bridgeHalf * 2 * z;
-      r.image('arena:ink', cx, Y(y) + 9, w * 1.5, bh * 1.6);
-      r.image('arena:bridge', cx, Y(y), w, bh);
-    }
-  }
-  for (const pad of map.pads) {
-    const x = X(pad.x), y = Y(pad.y), d = 2 * z * pad.r;
-    glow(r, x, y, d * 2.1, d * 2.1, 0x36f8da, 0.3 + 0.1 * sin(t * 4));
-    r.image('arena:wind', x, y, d, d);
-    sigil(r, x, y, d * 1.31, 0x65ffec, -t * 0.75, 0.65);
-  }
-  if (g.zone?.shrinking || g.zone?.duel) storm(v);
-
-  // Sparse flecks of gold leaf. Use a repeatable layout; cosmetic effects never
-  // consume random numbers that would change AI decisions between frames.
-  for (let i = 0; i < 8; i++) {
-    const x = ((i * 563 + t * 27 + ox * 0.72 + 5000) % (r.w + 80)) - 40;
-    const y = ((i * 445 + t * 19 + oy * 0.72 + 6000) % (r.h + 120)) - 60 + 27 * sin(i + t);
-    const b = 17 + i * 1.6;
-    r.image('arena:leaf', x, y, b, b * (0.66 + 0.32 * sin(t * 2 + i)), {
-      rotation: i * 1.7 + t * 0.73,
-      alpha: 0.44 + 0.18 * cos(i + t),
-    });
-  }
-  for (let i = 0; i < 45; i++) {
-    const x = ((i * 373 + t * 12 + ox * 0.3 + 12000) % (r.w + 100)) - 50;
-    const y = ((i * 233 + t * 4 + oy * 0.3 + 9000) % (r.h + 100)) - 50 + 24 * sin(i * 0.9 + t * 0.7);
-    const a = 0.42 + 0.36 * sin(t * 1.8 + i);
-    const b = ((i % 4) + 1) * 2.8;
-    if (a > 0.46 && b >= 6) glow(r, x, y, b * 5, b * 5, 0xffbf47, a * 0.34);
-    r.image('arena:spark', x, y, b, b * 1.5, {
-      rotation: i + t * 0.8,
-      tint: 0xffdf90,
-      alpha: a,
-      add: true,
-    });
-  }
 }
 
 function storm(v: ArenaView) {
@@ -138,29 +78,6 @@ function storm(v: ArenaView) {
   }
 }
 
-function obstacle(v: ArenaView, o: Wall) {
-  const { r, z, X, Y, t } = v;
-  const x = X(o.x + o.w / 2), y = Y(o.y + o.h / 2);
-  const h = o.h * z, w = max(o.w * z, z * 0.6);
-  if (!o.gold) {
-    r.image('arena:ink', x, y, w * 2.3, h * 2.2);
-    r.image('arena:plinth', x, y, w * 1.2, h * 1.2);
-    r.image('arena:maple', x, y - h * 0.43, w * 1.85, h * 1.62, {
-      flipX: o.x < 0, rotation: sin(t * 1.6 + o.x) * 0.018,
-    });
-    return;
-  }
-  r.image('arena:wall', x, y, (w * 64) / 24, h, { flipX: o.gold < 0 });
-  const edge = x + o.gold * w * 0.53;
-  const wy = y + h * (((t * 0.45 + o.x + 20) % 1) - 0.5);
-  glow(r, edge, wy, z * 2, z * 4.5, 0xffad25, 0.55);
-  flare(r, edge, wy, z * 3, 0xffe598, 0.86, Math.PI / 2);
-  for (const end of [y - h / 2, y + h / 2]) {
-    r.image('arena:plinth', x, end, z * 1.45, z * 1.45);
-    glow(r, x, end, z * 1.9, z * 1.9, 0x55f5d2, 0.32);
-  }
-}
-
 function lightning(v: ArenaView, q: Zone | Thunder, isCast: boolean) {
   const { r, t, z, X, Y } = v;
   const x = X(q.x),
@@ -168,21 +85,21 @@ function lightning(v: ArenaView, q: Zone | Thunder, isCast: boolean) {
     d = q.r * z * 2;
   if (!onScreen(v, x, y, d)) return;
   const active = 'arm' in q ? (q.arm <= 0 ? 1 : 0.28) : limit(1 - q.t / 0.8);
-  glow(r, x, y, d * 1.25, d * 1.25, 0xa250ff, 0.2 + 0.37 * active);
-  sigil(r, x, y, d * 1.12, 0xe7bfff, t * (isCast ? 2 : -1), 0.55 + 0.4 * active);
+  r.image('arena:target', x, y, d * 1.06, d * 1.06, {
+    rotation: t * (isCast ? 2 : -1), alpha: 0.68 + 0.32 * active,
+  });
   if (isCast) {
     sigil(r, x, y, d * (0.03 + 1.09 * active), 0xffc9ff, -t, 0.8);
     if (q.t < 0.24) {
       if (r.gpu) drawBolt(r, x, y, t, 1.13 - q.t * 2.1);
-      else r.image('arena:lightning', x, y - 230, 108, 460, { add: true, flipX: sin(t * 65) > 0 });
-      flare(r, x, y, 282, 0xffffff, 0.92);
+      else r.image('arena:lightning', x, y - 230, 108, 460, { flipX: sin(t * 65) > 0 });
+      flare(r, x, y, 116, 0xffffff, 0.82);
     }
   } else {
     for (let i = 0; i < 3; i++) {
       const a = t * 3 + (i * TAU) / 3;
       r.image('arena:lightning', x + d * 0.23 * cos(a), y + d * 0.23 * sin(a), 32, d * 0.43, {
         rotation: a + Math.PI / 2,
-        add: true,
         alpha: active,
       });
     }
@@ -190,16 +107,17 @@ function lightning(v: ArenaView, q: Zone | Thunder, isCast: boolean) {
 }
 
 function artifact(v: ArenaView, q: Artifact) {
-  const { r, t, X, Y } = v;
+  const { r, t, X, Y, scale: k } = v;
   const x = X(q.x),
     y = Y(q.y);
   if (!onScreen(v, x, y)) return;
   const id = q.type === '葫芦' ? 0 : q.type === '芭蕉扇' ? 1 : 2;
-  r.image('arena:ink', x, y + 8, 88, 45);
-  r.image('arena:base', x, y + 11, 74, 40, { add: true, tint: 0xe3b4ff, alpha: 0.8 });
-  glow(r, x, y - 12, 113, 120, 0xca93ff, 0.53);
-  r.image('arena:relic' + id, x, y - 14 + sin(t * 3 + x * 0.015) * 4, 52, 52);
-  flare(r, x + 15, y - 29, 38, 0xfff5cd, 0.55 + 0.44 * sin(t * 4));
+  const d = 86 * k, lift = d * (0.39 + 0.09 * sin(t * 3 + x * 0.015));
+  r.image('arena:shadow', x, y + d * 0.08, d * 0.84, d * 0.34);
+  r.image('arena:relic' + id, x, y - lift, d, d);
+  r.image('arena:spark', x + d * 0.44, y - lift * 1.8, d * 0.36, d * 0.48, {
+    alpha: 0.55 + 0.44 * sin(t * 4),
+  });
 }
 
 function weapon(r: Scene, id: number, x: number, y: number, a: number, size: number, alpha = 1) {
@@ -219,7 +137,7 @@ function dropped(v: ArenaView, w: Weapon) {
   glow(r, x, y - 18 * k, 90 * k, 152 * k, col, 0.48);
   sigil(r, x, y, 92 * k + bob, col, t, 0.9);
   sigil(r, x, y, 124 * k - 3 * bob, col, -t, 0.21);
-  r.image('arena:ink', x, y + 6, 80 * k, 30 * k);
+  r.image('arena:shadow', x, y + 6, 72 * k, 24 * k);
   weapon(r, id, x, y - 10 - h + bob, -0.58 + 0.18 * sin(t * 2), 90 * k);
   flare(r, x + 17, y - 28 - h + bob, 65, col, 0.6 + 0.38 * sin(t * 5));
   if (w.protect > 0 || own) {
@@ -238,7 +156,7 @@ function missile(v: ArenaView, w: Weapon | Phantom, ghost = false) {
   const id = w.char ?? g.players[w.owner].char;
   const full = w.full && w.bounces === 0 && w.state === 'out';
   const returning = w.state === 'return';
-  const tint = w.rally ? 0xff4d21 : returning ? 0x4affec : full ? 0xffbf39 : colors[id];
+  const tint = w.rally ? 0xff394c : returning ? 0x00bcce : full ? 0xffa515 : colors[id];
   const strength = ghost ? 0.4 : 1, kSize = v.scale;
   const trail = w.trail;
   for (let j = 0; j < trail.length; j++) {
@@ -251,26 +169,11 @@ function missile(v: ArenaView, w: Weapon | Phantom, ghost = false) {
     const amt = (j + 1) / trail.length,
       k = amt * strength;
     const a = atan2(qy - py, qx - px);
-    const size = (full ? 40 : 27) * amt * kSize;
-    glow(r, px, py, size * 2.3, size * 1.5, tint, k * 0.62);
-    // Stay in additive blending for the complete ribbon so long trails
-    // don't force the sprite batcher to flush for every segment.
-    const len = hypot(qx - px, qy - py) + 1;
-    r.image('arena:beam', (px + qx) / 2, (py + qy) / 2, len, kSize * amt * (full ? 16 : 10), {
-      rotation: a,
-      tint: returning ? 0xc8ffff : 0xfff6c9,
-      alpha: k,
-      add: true,
-    });
-    if (full || returning || w.rally) {
-      const offset = sin(amt * 11 - t * 13) * (16 - amt * 11) * kSize;
-      r.image('arena:beam', (px + qx) / 2 - sin(a) * offset, (py + qy) / 2 + cos(a) * offset, len, 4, {
-        rotation: a,
-        tint,
-        alpha: k * 0.74,
-        add: true,
-      });
-    }
+    // One solid stroke and a narrower highlight make the throw readable on
+    // both bright grass and water, including the Canvas fallback.
+    const width = (full ? 24 : 16) * amt * kSize;
+    r.line(px, py, qx + cos(a), qy + sin(a), width, tint, k);
+    r.line(px, py, qx + cos(a), qy + sin(a), width * 0.42, 0xfffef3, k);
     if (j % 3 === 0) {
       const shift = sin(t * 10 + j * 0.6) * (21 - 12 * amt) * kSize;
       const sx = px - shift * sin(a),
@@ -278,7 +181,7 @@ function missile(v: ArenaView, w: Weapon | Phantom, ghost = false) {
       r.image('arena:spark', sx, sy, 23 * amt, 8 * amt, { rotation: a, alpha: k, tint, add: true });
     }
   }
-  glow(r, x, y, 120 * kSize, 120 * kSize, tint, 0.65 * strength);
+  r.image('arena:shadow', x, y + 19 * kSize, 63 * kSize, 28 * kSize, { alpha: strength });
   if (!ghost && r.gpu && (returning || full || w.rally)) {
     drawAura(r, x, y, (full ? 179 : 147) * kSize, t, tint, full ? 1.04 : 0.87, returning);
   } else {
@@ -415,16 +318,8 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
   const k = v.scale;
   const sy = y - 16 * k,
     size = (ghost ? 102 : 112) * k;
-  r.image('arena:ink', x - 6 * k, y + 24 * k, 142 * k, 63 * k, { alpha });
-  r.image('arena:ink', x, sy, 166 * k, 170 * k, { alpha: 0.54 * alpha });
-  if (!ghost) {
-    r.image('arena:base', x, y + 21 * k, (own ? 121 : 112) * k, (own ? 49 : 44) * k, {
-      tint: own ? 0xffdf78 : 0xff6245,
-      alpha: own ? 1 : 0.67,
-      add: true,
-    });
-    if (own) glow(r, x, y + 19 * k, 131 * k, 55 * k, 0xffbe34, 0.32 + 0.07 * sin(t * 4));
-  }
+  r.image('arena:shadow', x + 5 * k, y + 29 * k, 86 * k, 32 * k, { alpha });
+  if (own) r.image('arena:player', x, y + 22 * k, 120 * k, 56 * k);
   if (melee) swing(v, p, x, y, alpha);
   if (p.buff > 0 || p.stun > 0 || p.slowT > 0) {
     const col = p.stun > 0 || p.slowT > 0 ? 0xb879ff : tint;
@@ -433,15 +328,15 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
     if (p.buff > 0) power(v, p, x, y, alpha);
   }
   if (own && !p.charge && !melee) {
-    r.image('arena:direction', x + cos(p.angle) * 75 * k, y + sin(p.angle) * 75 * k, 17, 17, {
+    r.image('arena:direction', x + cos(p.angle) * 78 * k, y + sin(p.angle) * 78 * k, 22, 22, {
       rotation: p.angle,
     });
   }
   if (dodge) {
     for (let j = 3; j >= 1; j--) {
       const d = min(a.t / 0.2, 1) * a.distance * z * j * 0.26;
-      pose.draw(
-        r,
+      drawMascot(
+        r, pose, p.char,
         x - cos(a.angle) * d,
         sy - sin(a.angle) * d,
         size,
@@ -452,13 +347,12 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
       );
     }
   }
-  if (p.id === 0 && p.alive) glow(r, x, sy, 175 * k, 168 * k, 0xffc245, 0.17);
-  pose.draw(r, x, sy, size, dir, alpha);
+  drawMascot(r, pose, p.char, x, sy, size, dir, alpha);
   if (p.char === 2 && p.buff > 0)
     flare(r, x + dir * 11 * k, sy - 25 * k, 75 * k, 0x7af6ff, 0.79 + 0.2 * sin(t * 7));
   if (p.hurt > 0.06) {
     const strength = (p.hurt - 0.06) / 0.24;
-    pose.draw(r, x, sy, size, dir, strength * 0.73, 0xffffff, true);
+    drawMascot(r, pose, p.char, x, sy, size, dir, strength * 0.73, 0xffffff, true);
     glow(r, x, y, 160 * k, 160 * k, 0xff6515, strength * 0.7);
     sigil(r, x, y, (205 - 122 * strength) * k, 0xffaa61, strength * 0.25, strength * 0.7);
   }
@@ -482,13 +376,18 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
           size * 0.78, 8, { rotation: a, tint: 0x5dffeb, add: true, alpha: 0.6 });
       }
     }
-    v.labels.push({ x, y: y - size * 0.77 - 15, p });
+    v.labels.push({ x, y, p });
   }
 }
 
 function labels(v: ArenaView) {
   const { r, g } = v;
-  const placed: Point[] = [];
+  // Reserve the silhouettes before laying out tags. Two fighters can be
+  // vertically aligned near a bridge, with one standing in the other's label.
+  const k = v.scale;
+  const occupied = v.labels.map(({ x, y }) => ({
+    x, half: 59 * k, top: y - 79 * k, bottom: y + 41 * k,
+  }));
   // Resolve vertical label collisions, giving the current fighter first choice.
   v.labels.sort((a, b) => Number(b.p.id === v.obs.id) - Number(a.p.id === v.obs.id) || b.y - a.y);
   for (const label of v.labels) {
@@ -505,42 +404,53 @@ function labels(v: ArenaView) {
               : p.windUntil > g.roundT
                 ? '乘风'
                 : '';
-    // Keep labels inside the play area. At the north edge flip underneath
-    // the fighter; when several meet, try the closest clear row on either side.
-    const x = g.clamp(label.x, v.ox - v.width / 2 + 42, v.ox + v.width / 2 - 42);
-    const top = v.oy - v.height / 2 + (extra ? 41 : 22);
-    const bottom = v.oy + v.height / 2 - 21;
-    let y = label.y;
-    const below = v.Y(p.y) + 40 * v.scale + (extra ? 44 : 23);
-    for (let row = 0; row < 12; row++) {
-      const candidate = row % 2 === 0 ? label.y - row * 28 : below + (row - 1) * 28;
-      if (candidate < top || candidate > bottom) continue;
-      if (placed.some((q) => abs(x - q.x) < 100 && abs(candidate - q.y) < 55)) continue;
-      y = candidate;
-      break;
+    const focused = p === v.obs;
+    const headroom = extra ? 42 : 19;
+    const footroom = p.charge ? 24 : 19;
+    const top = v.oy - v.height / 2 + headroom;
+    const bottom = v.oy + v.height / 2 - footroom;
+    const left = v.ox - v.width / 2 + 52, right = v.ox + v.width / 2 - 52;
+    const above = label.y - 81 * k - footroom - (focused ? 12 : 0);
+    const below = label.y + 44 * k + headroom;
+    let x = g.clamp(label.x, left, right), y = g.clamp(above, top, bottom);
+    // Prefer a nearby row on the same column, then try either flank.
+    place: for (let row = 0; row < 6; row++) {
+      for (const shift of [0, -106, 106]) {
+        const px = g.clamp(label.x + shift, left, right);
+        for (const py of [above - row * 44, below + row * 44]) {
+          if (py < top || py > bottom) continue;
+          if (occupied.some((box) => abs(px - box.x) < box.half + 52 &&
+              py + footroom > box.top && py - headroom < box.bottom)) continue;
+          x = px;
+          y = py;
+          break place;
+        }
+      }
     }
-    placed.push({ x, y });
+    occupied.push({ x, half: 52, top: y - headroom, bottom: y + footroom });
+    const d = hypot(x - label.x, y - label.y);
+    if (d > 98) {
+      const t = 38 * k / d;
+      r.line(x, y, label.x + (x - label.x) * t, label.y + (y - label.y) * t, 2, '#173455', 0.54);
+    }
     const mine = p.id === 0;
-    const name = (mine ? '你' : '0' + (p.id + 1)) + ' · ' + g.CHARS[p.char].name;
-    const col = mine ? '#79f3bf' : '#ff785b';
-    const edge = mine ? '#fff1ab' : '#fff1e3';
-    const stroke = '#091c24';
-    const width = 69,
-      unit = width / p.maxHp;
-    r.image('arena:ink', x, y - 7, 151, 42, { alpha: 0.65 });
-    r.text(name, x, y - 8, 19, edge, { weight: 'bold', stroke });
-    r.rect(x - width / 2 - 3, y + 4, width + 5, 10, stroke, 0.96);
+    const stroke = '#173455';
+    const width = 60, unit = width / p.maxHp;
+    // IDs distinguish two players using the same hero without covering the
+    // action with six nameplates. The local player's tag matches their ring.
+    r.image(mine ? 'arena:you' : 'arena:foe', x, y, 104, 36);
+    r.text(mine ? '你' : p.id + 1, x - 34, y, mine ? 19 : 22, stroke, { weight: 'bold' });
     for (let i = 0; i < p.maxHp; i++) {
-      const left = x - width / 2 + unit * i;
-      r.rect(left, y + 6, unit - 2, 6, p.hp > i ? col : '#374747');
-      if (p.hp > i) r.rect(left, y + 6, unit - 2, 1.5, '#fffee5', 0.72);
+      const left = x - 14 + unit * i;
+      r.rect(left, y - 5, unit - 2, 10, p.hp > i ? (mine ? '#60fec9' : '#ff6c70') : '#526789');
+      if (p.hp > i) r.rect(left, y - 5, unit - 2, 3, '#fffde5', 0.42);
     }
     if (p.charge) {
       const u = p.charge.t;
-      r.rect(x - width / 2 - 2, y + 14, width + 2, 6, stroke);
+      r.rect(x - width / 2 - 2, y + 14, width + 2, 8, stroke);
       r.rect(
         x - width / 2,
-        y + 15,
+        y + 16,
         (width - 2) * limit(u / 1.5) * (1 - 0.35 * limit((u - 2.3) / 0.5)),
         4,
         g.chargeInfo(u).full ? '#ffe764' : '#ffd5a4',
@@ -580,13 +490,15 @@ function impacts(v: ArenaView) {
     const parry = f.text === '破！' || f.text === '弹反';
     const k = limit((f.t - 0.54) / 0.3);
     if (parry || f.text === '−3') {
-      flare(r, x, y + 8, 230, 0xff902a, k * 0.91, -0.25);
-      glow(r, x, y, 172, 132, 0xff9b2b, k * 0.45);
+      const size = (parry ? 142 : 94) * (1.25 - k * 0.25);
+      r.image('arena:burst', x + (parry ? 0 : 53), y, size, size * 0.76, {
+        rotation: 0.24 * k, alpha: k,
+      });
       if (parry) drawAura(r, x, y, 244 - 142 * k, g.globalT, 0xffb027, k);
     }
     r.text(f.text, x + (parry ? 0 : 53), y, parry ? 50 : f.text === '−3' ? 45 : 33, f.color, {
       weight: 'bold',
-      stroke: '#431e13',
+      stroke: '#173455',
       alpha: limit(f.t * 3),
     });
   }
@@ -599,13 +511,14 @@ export function drawArena(r: Scene, g: Game) {
   const projection = arenaProjection(r, g);
   const v: ArenaView = {
     r, g, ...projection, obs, t: g.globalT,
-    scale: max(0.42, min(0.7, projection.z / 27)),
+    scale: max(0.45, min(0.7, projection.z / 24)),
     labels: [],
   };
-  ground(v);
+  drawIslands(r, g, projection);
+  if (g.zone?.shrinking || g.zone?.duel) storm(v);
   for (const q of g.zones) lightning(v, q, false);
   for (const q of g.thunders) lightning(v, q, true);
-  for (const o of g.map.walls) obstacle(v, o);
+  for (const o of g.map.walls) drawObstacle(r, g, projection, o);
   for (const a of g.artifacts) artifact(v, a);
   for (const w of g.weapons)
     if (w.state === 'dropped' || w.state === 'knocked') dropped(v, w);
@@ -620,7 +533,7 @@ export function drawArena(r: Scene, g: Game) {
       }
     }
   }
-  seen.sort((a, b) => a.y - b.y);
+  seen.sort((a, b) => Number(a === obs) - Number(b === obs) || a.y - b.y);
   for (const p of seen) {
     for (const clone of p.clones) fighter(v, p, clone);
     fighter(v, p);

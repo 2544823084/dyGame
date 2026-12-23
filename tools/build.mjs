@@ -1,6 +1,5 @@
 import { build, context } from 'esbuild';
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { dirname, extname } from 'node:path';
 
 // render.ts loads @pixi/unsafe-eval, which installs the CSP-safe uniform sync.
 // Exclude Pixi 7's unused code generators from packages scanned by mini hosts.
@@ -27,20 +26,15 @@ const options = {
   outfile: 'dist/web/game.js',
   plugins: [staticShaders],
 };
-const types = { '.jpg': 'image/jpeg', '.png': 'image/png', '.mp3': 'audio/mpeg' };
-const assets = new Map([['assets/heroes.png', 'rig/heroes.png']]);
-for (const entry of await readdir('assets', { recursive: true, withFileTypes: true })) {
-  if (!entry.isFile() || !types[extname(entry.name)]) continue;
-  // The separate fighter previews are not used by the skeletal renderer.
-  if (/^fighter[1-3]\.png$/.test(entry.name)) continue;
-  const path = entry.parentPath.replaceAll('\\', '/') + '/' + entry.name;
-  assets.set(path, path);
-}
+// The original atlas and paintings are only needed by the legacy art tools.
+const assets = (await readdir('assets/sfx'))
+  .filter((name) => name.endsWith('.mp3'))
+  .map((name) => 'assets/sfx/' + name);
 
 async function copyAssets(dest) {
-  for (const [path, source] of assets) {
-    await mkdir(dirname(dest + '/' + path), { recursive: true });
-    await copyFile(source, dest + '/' + path);
+  await mkdir(dest + '/assets/sfx', { recursive: true });
+  for (const path of assets) {
+    await copyFile(path, dest + '/' + path);
   }
   await copyFile('NOTICE.txt', dest + '/NOTICE.txt');
 }
@@ -64,14 +58,13 @@ if (process.argv.includes('--serve')) {
   }
 
   const embedded = {};
-  for (const [path, source] of assets) {
-    embedded[path] = 'data:' + types[extname(path)] + ';base64,' + await readFile(source, 'base64');
+  for (const path of assets) {
+    embedded[path] = 'data:audio/mpeg;base64,' + await readFile(path, 'base64');
   }
   const script = 'globalThis.__embeddedGameAssets=' + JSON.stringify(embedded) + ';\n' +
     await readFile(options.outfile, 'utf8');
   const notice = await readFile('NOTICE.txt', 'utf8');
   const html = (await readFile('index.html', 'utf8'))
-    .replace('assets/fighter0.png', embedded['assets/fighter0.png'])
     .replace('<script src="game.js"></script>', () =>
       '<script>' + script.replace(/<\/script/gi, '<\\/script') + '</script>\n<!--\n' + notice + '-->');
   await writeFile('dist/一掷封神.html', html);

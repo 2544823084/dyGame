@@ -1096,7 +1096,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
           mx = Math.cos(a) * 0.65;
           my = Math.sin(a) * 0.65;
         }
-        // 神兵可以飞过云隙，追击的神将仍需走桥。
+        // 神兵可以飞过海面，追击的神将仍需走桥。
         if (d >= 5 && !groundLine(p.x, p.y, target.x, target.y, C.actorR)) {
           const dest = patrol(p, target);
           mx = dest.x - p.x;
