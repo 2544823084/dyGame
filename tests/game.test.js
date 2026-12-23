@@ -1,0 +1,408 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createGame } from '../src/game.js';
+
+const dt = 1 / 60;
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
+
+// 保留对手的碰撞和受击判定，固定其决策，以便逐帧复现每种招式。
+function practice(count = 2, char = 0, options = {}) {
+  const g = createGame({ random: () => 0.5, ...options });
+  g.start(count, 'standard', char);
+  for (const p of g.players.slice(1)) p.aiThink = 1000;
+  while (g.state === 'countdown') g.update(dt);
+  return g;
+}
+
+test('配置存入宿主，坏值回退，存储不可用时仍可开战', () => {
+  const data = new Map([
+    ['fs_count', '7'],
+    ['fs_char', 'NaN'],
+  ]);
+  const sounds = [];
+  const hooks = {
+    load: (key) => data.get(key),
+    save: (key, value) => data.set(key, value),
+    sound: (name) => sounds.push(name),
+  };
+  const g = createGame(hooks);
+  assert.equal(g.playerCount, 4);
+  assert.equal(g.selected, 0);
+  g.playerCount = 6;
+  g.selected = 3;
+  g.gameMode = 'quick';
+  g.muted = g.leftHand = g.reducedShake = true;
+  const next = createGame(hooks);
+  next.newMatch();
+  assert.equal(next.players.length, 6);
+  assert.equal(next.players[0].char, 3);
+  assert.equal(next.players[5].char, 0);
+  assert.ok(next.players.every((p) => p.maxHp === 3));
+  assert.ok(next.leftHand && next.muted && next.reducedShake);
+  next.sound('click');
+  next.muted = false;
+  next.sound('click');
+  assert.deepEqual(sounds, ['click']);
+  assert.equal(data.get('fs_mute'), '0');
+  const fail = () => {
+    throw new Error('Unavailable');
+  };
+  const fallback = createGame({ load: fail, save: fail });
+  fallback.muted = true;
+  fallback.newMatch();
+  assert.equal(fallback.state, 'countdown');
+});
+
+test('暂停冻结倒计时、蓄力和移动，并释放所有按键与触点', () => {
+  const g = createGame();
+  g.newMatch();
+  g.pauseGame();
+  const t = g.roundEndT;
+  g.step(5);
+  assert.equal(g.roundEndT, t);
+  g.resumeGame();
+  g.step(3.2);
+  const p = g.players[0];
+  g.keys.w = true;
+  g.joy = { id: 3, dx: 1, dy: 0 };
+  g.chargePointer = { id: 4 };
+  g.primaryDown(p);
+  g.step(0.3);
+  assert.ok(p.x > 0 && p.y < 10 && p.charge);
+  g.pauseGame();
+  const snapshot = g.snapshot();
+  g.step(1);
+  assert.deepEqual(g.snapshot(), snapshot);
+  assert.equal(p.charge, null);
+  assert.equal(g.chargePointer, null);
+  assert.equal(g.joy.id, null);
+  assert.equal(g.keys.w, false);
+  g.resumeGame();
+  assert.equal(g.state, 'playing');
+  g.returnMenu();
+  assert.equal(g.state, 'menu');
+});
+
+test('动画事件只在动作生效时记录回合时间，暂停冻结，换回合清空', () => {
+  const g = practice();
+  const [p, q] = g.players;
+  const initial = { ...p.events };
+  assert.ok(Object.values(initial).every((t) => t === -Infinity));
+  g.trySkill(p);
+  g.step(0.3);
+  g.trySkill(p); // 冷却期间不能重播。
+  assert.equal(p.events.skill, 0);
+  g.primaryDown(p);
+  g.step(0.3);
+  g.primaryUp(p);
+  assert.equal(p.events.throw, g.roundT);
+  g.step(0.2);
+  g.primaryDown(p);
+  assert.equal(p.events.recall, g.roundT);
+  g.damage(q.id, p.id, 1, '回程命中');
+  g.update(dt);
+  assert.equal(p.events.hurt, g.roundT);
+  assert.deepEqual(q.events, initial);
+  g.pauseGame();
+  g.step(1);
+  assert.equal(p.events.hurt, g.roundT);
+  g.resumeGame();
+  g.beginRound();
+  assert.deepEqual(g.players[0].events, initial);
+});
+
+test('短按、最低蓄力、满蓄力与衰减的临界帧', () => {
+  const sounds = [];
+  const g = practice(2, 0, { sound: (s) => sounds.push(s) });
+  const p = g.players[0];
+  g.primaryDown(p);
+  g.step(11 / 60);
+  g.primaryUp(p);
+  assert.ok(g.isArmed(p));
+  g.primaryDown(p);
+  g.step(0.2);
+  g.primaryUp(p);
+  assert.equal(g.ownW(p).maxDistance, 8);
+  g.step(2);
+  assert.ok(g.isArmed(p));
+  g.primaryDown(p);
+  g.step(1.5);
+  assert.ok(g.chargeInfo(p.charge.t).full);
+  g.step(0.8);
+  assert.ok(g.chargeInfo(p.charge.t).full);
+  g.step(0.5);
+  close(g.chargeInfo(p.charge.t).range, 16);
+  assert.deepEqual(
+    sounds.filter((s) => s === 'charge'),
+    ['charge'],
+  );
+});
+
+test('瞄准预览与实际射程一致，含金面反弹、哪吒弧线与衰减', () => {
+  for (const [char, y, angle, t, empower] of [
+    [0, 10, -Math.PI / 2, 0.2, false],
+    [0, 10, -Math.PI / 2, 1.5, false],
+    [1, 10, -Math.PI / 2, 1.8, true],
+    [2, 10, -Math.PI / 2, 2.8, false],
+    [3, 0, 0, 1.5, true],
+  ]) {
+    const g = practice(4, char);
+    const p = g.players[0];
+    p.y = y;
+    if (empower) g.trySkill(p);
+    g.primaryDown(p);
+    p.charge.angle = angle;
+    p.charge.t = t;
+    const before = g.snapshot();
+    const path = g.aimPath(p);
+    assert.deepEqual(g.snapshot(), before);
+    assert.equal(g.zones.length, 0);
+    assert.deepEqual(path[0], { x: p.x, y: p.y });
+    if (char === 1) assert.ok(path.length > 3);
+    if (char === 3) close(path[1].x, 7.65 - 0.2 - 0.015);
+    if (char === 0) close(path.at(-1).y, y - g.chargeInfo(t).range);
+    g.primaryUp(p);
+    const w = g.ownW(p);
+    for (let i = 0; i < 150 && w.state === 'out'; ++i) g.update(dt);
+    assert.equal(w.state, 'return');
+    close(w.x, path.at(-1).x);
+    close(w.y, path.at(-1).y);
+    if (char === 3) assert.ok(w.bounces > 0);
+  }
+});
+
+test('非金面碰撞后正常返回，不重复检测离开的墙面', () => {
+  const g = practice(4);
+  const p = g.players[0];
+  Object.assign(p, { x: 10, y: 0 });
+  g.launch(p, Math.PI, 1.5);
+  g.step(0.15);
+  assert.equal(g.ownW(p).state, 'return');
+  g.step(0.3);
+  assert.ok(g.isArmed(p));
+});
+
+test('去程直击与手动召回分别结算，回程淘汰写入战报', () => {
+  const g = practice();
+  const [p, q] = g.players;
+  q.y = 4;
+  q.hp = 4;
+  g.launch(p, -Math.PI / 2, 1.6);
+  g.step(0.65);
+  assert.equal(q.hp, 1);
+  g.primaryDown(p);
+  assert.equal(g.ownW(p).state, 'return');
+  g.step(0.45);
+  assert.equal(g.roundWinner, 0);
+  assert.equal(g.state, 'roundover');
+  assert.equal(g.deathReason(q), '被孙悟空的金箍棒回程命中');
+  assert.equal(g.matchTitle(), '回马一枪');
+  assert.equal(p.stats.damage, 4);
+  assert.equal(p.stats.hits, 2);
+  assert.equal(p.stats.kills, 1);
+});
+
+test('完美弹反改变伤害归属，弹反期间原主不能提前召回', () => {
+  const g = practice();
+  const [p, q] = g.players;
+  q.y = 8;
+  g.launch(q, Math.PI / 2, 1.5);
+  g.tryMelee(p);
+  for (let i = 0; i < 6 && !p.stats.parries; i++) g.update(dt);
+  assert.equal(p.events.deflect, g.roundT);
+  assert.equal(p.events.hurt, -Infinity);
+  const w = g.ownW(q);
+  assert.equal(w.rally, 1);
+  assert.equal(g.attacker(w), 0);
+  assert.ok(w.dy < 0 && w.speed > 18 && w.speed <= 27);
+  assert.equal(g.hitPause, 0.075);
+  assert.equal(p.stats.parries, 1);
+  g.primaryDown(q);
+  assert.equal(w.state, 'out');
+});
+
+test('神兵互撞、拾回、扣押及五秒释放，在六人局按角色显示兵器', () => {
+  const g = practice(6, 2);
+  const [p, q] = g.players;
+  q.y = 4;
+  g.launch(p, -Math.PI / 2, 1.5);
+  g.launch(q, Math.PI / 2, 1.5);
+  g.step(0.3);
+  assert.equal(g.ownW(p).state, 'knocked');
+  assert.equal(g.ownW(q).state, 'knocked');
+  assert.ok(g.feed.some((f) => f.s.includes('三尖两刃刀掉落')));
+  assert.equal(g.feed.filter((f) => f.s.includes('神兵互撞')).length, 1);
+  g.step(0.6);
+  const w = g.ownW(p);
+  p.x = w.x;
+  p.y = w.y;
+  g.tryPickup(p);
+  assert.ok(g.isArmed(p));
+  g.step(0.25);
+  const other = g.weapons[5];
+  Object.assign(other, { state: 'dropped', x: p.x, y: p.y });
+  g.tryPickup(p);
+  assert.equal(p.detain, 5);
+  assert.equal(other.state, 'detained');
+  g.step(5.1);
+  assert.equal(p.detain, null);
+  assert.ok(g.feed.some((f) => f.s.includes('黄金棍已释放')));
+  g.step(0.5);
+  assert.equal(other.state, 'dropped');
+  assert.ok(other.protect > 0);
+  assert.notEqual(g.getPickup(p)?.w, other);
+});
+
+test('AI 根据实际去程与回程方向闪避，不对远离自己的神兵闪避', () => {
+  for (const mode of ['out', 'return', 'away']) {
+    const g = practice(2, 0, { random: () => 0 });
+    const [p, q] = g.players;
+    q.y = 6;
+    q.aiThink = 0;
+    g.launch(p, mode === 'away' ? Math.PI / 2 : -Math.PI / 2, 1.5);
+    const w = g.ownW(p);
+    if (mode === 'return') {
+      w.y = 2;
+      g.startReturn(w, true);
+    }
+    g.update(dt);
+    assert.equal(q.action?.type === 'dodge', mode !== 'away');
+  }
+});
+
+test('真失兵后 2.5 秒内空手命中两次击落对手神兵，超时重新计数', () => {
+  for (const delay of [0.7, 2.7]) {
+    const g = practice();
+    const [p, q] = g.players;
+    q.y = 9.2;
+    g.dropWeapon(g.ownW(p), 8, 10);
+    g.tryMelee(p);
+    g.step(delay);
+    assert.equal(q.hp, 4);
+    g.tryMelee(p);
+    g.step(0.2);
+    assert.equal(q.hp, 3);
+    assert.equal(g.ownW(q).state, delay < 2.5 ? 'knocked' : 'held');
+  }
+});
+
+test('四将神技各自生效，冷却期间不能重复发动', () => {
+  for (let char = 0; char < 4; ++char) {
+    const g = practice(2, char);
+    const [p, q] = g.players;
+    q.y = 4;
+    g.trySkill(p, q);
+    g.trySkill(p, q);
+    assert.equal(p.skillCd, g.CHARS[char].cd);
+    assert.ok(p.empowered);
+    if (char === 0) {
+      assert.equal(p.clones.length, 2);
+      g.launch(p, 0, 1);
+      assert.equal(g.phantoms.length, 2);
+      g.startReturn(g.ownW(p), true);
+      assert.equal(g.phantoms.length, 0);
+    } else if (char === 1) {
+      g.keys.w = true;
+      g.update(dt);
+      close(p.vy, -7.5);
+      g.launch(p, -Math.PI / 2, 1);
+      assert.equal(g.ownW(p).route, 'curve');
+    } else if (char === 2) {
+      g.tryMelee(p);
+      assert.ok(g.canParry(p, q.id));
+      assert.equal(g.damage(q.id, p.id, 3, '持械近战'), false);
+      g.update(dt);
+      assert.equal(p.hp, 5);
+    } else {
+      assert.equal(g.thunders.length, 1);
+      g.step(0.85);
+      assert.equal(g.thunders.length, 0);
+      assert.ok(q.slowT > 0);
+      assert.equal(p.slowT, 0);
+    }
+  }
+});
+
+test('法宝的拾取与使用分别触发定身、击退和显形', () => {
+  for (const type of ['葫芦', '芭蕉扇', '照妖镜']) {
+    const g = practice();
+    const [p, q] = g.players;
+    q.y = 7;
+    g.artifacts.push({ type, name: type, x: p.x, y: p.y });
+    g.tryPickup(p);
+    assert.equal(p.artifact, type);
+    assert.equal(g.artifacts.length, 0);
+    if (type === '照妖镜') {
+      p.angle = Math.PI / 2;
+      assert.equal(g.visible(p, q), false);
+    }
+    g.tryArtifact(p);
+    assert.equal(p.artifact, null);
+    if (type === '葫芦') assert.ok(q.stun > 0);
+    if (type === '芭蕉扇') close(q.y, 4);
+    if (type === '照妖镜') assert.equal(g.visible(p, q), true);
+  }
+});
+
+test('提前只剩两人时决战只安排一次，十秒后安全区收缩', () => {
+  const g = practice(4);
+  for (const id of [2, 3]) g.damage(0, id, 5, '飞行直击');
+  g.step(0.1);
+  const due = g.zone.shrinkAt;
+  assert.ok(due > 10 && due < 10.1);
+  assert.ok(g.zone.warned && g.zone.duelScheduled);
+  g.step(6);
+  assert.equal(g.zone.shrinkAt, due);
+  assert.equal(g.feed.filter((f) => f.s.includes('决战预警')).length, 0);
+  g.step(4.2);
+  assert.ok(g.zone.shrinking);
+  assert.ok(g.zone.radius < g.zone.startRadius);
+});
+
+test('同归于尽不记分。先胜两回合只累计一次冠军，重赛清空战绩', () => {
+  const saved = {};
+  const g = practice(2, 0, { save: (key, value) => (saved[key] = value) });
+  g.damage(0, 1, 5, '飞行直击');
+  g.damage(1, 0, 5, '持械近战');
+  g.update(dt);
+  assert.equal(g.roundWinner, null);
+  assert.deepEqual(g.scores, [0, 0]);
+  for (let round = 2; round <= 3; ++round) {
+    g.nextRound();
+    assert.equal(g.round, round);
+    g.step(3.2);
+    g.damage(0, 1, 5, '飞行直击');
+    g.update(dt);
+    assert.equal(g.state, 'roundover');
+  }
+  g.step(4.1);
+  g.nextRound();
+  assert.equal(g.state, 'matchover');
+  assert.deepEqual(g.scores, [2, 0]);
+  assert.equal(g.matchStats[0].rounds, 2);
+  assert.equal(g.wins, 1);
+  assert.equal(saved.fs_wins, '1');
+  g.newMatch();
+  assert.equal(g.round, 1);
+  assert.deepEqual(g.scores, [0, 0]);
+  assert.equal(g.matchStats[0].damage, 0);
+});
+
+test('2–6 人标准及快速对局整场跑通，角色及武器坐标始终有效', () => {
+  for (const mode of ['standard', 'quick']) {
+    for (let count = 2; count <= 6; ++count) {
+      let seed = count;
+      const g = createGame({
+        random: () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
+      });
+      g.start(count, mode, count % 4);
+      for (let second = 0; second < 800 && g.state !== 'matchover'; ++second) {
+        g.step(1);
+        for (const obj of [...g.players, ...g.weapons])
+          assert.ok(Number.isFinite(obj.x) && Number.isFinite(obj.y));
+      }
+      assert.equal(g.state, 'matchover');
+      assert.equal(Math.max(...g.scores), 2);
+    }
+  }
+});

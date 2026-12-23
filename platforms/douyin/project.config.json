@@ -1,0 +1,10 @@
+{
+  "projectname": "yizhi-fengshen",
+  "appid": "",
+  "compileType": "game",
+  "setting": {
+    "es6": false,
+    "minified": false,
+    "urlCheck": true
+  }
+}
