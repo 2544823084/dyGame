@@ -442,8 +442,9 @@ export class Interface {
             ['反击', 'J 迎面挥击弹反，空格闪避，Q 使用神技。'],
             ['夺兵', 'E 拾回或扣押敌兵 5 秒，也能拾取法宝，R 使用。'],
           ];
+      hints.push(['双阙', '过桥抢法宝，踏青阵加速。神兵能飞越云隙。']);
       hints.forEach(([label, msg], i) => {
-        const y = 264 + i * 77;
+        const y = 258 + i * 65;
         r.text(label, x - 331, y, 29, gold, centerTitle);
         r.text(msg, x - 252, y, 25, ivory, { align: 'left', maxWidth: 637 });
       });

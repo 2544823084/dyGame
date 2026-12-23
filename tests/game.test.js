@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from '../src/game.js';
+import { arenaProjection } from '../src/projection.js';
 
 const dt = 1 / 60;
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
@@ -323,24 +324,120 @@ test('四将神技各自生效，冷却期间不能重复发动', () => {
   }
 });
 
-test('法宝的拾取与使用分别触发定身、击退和显形', () => {
+test('法宝可定身、击退，照妖镜破除幻影并提供三秒弹道预警', () => {
   for (const type of ['葫芦', '芭蕉扇', '照妖镜']) {
     const g = practice();
     const [p, q] = g.players;
     q.y = 7;
+    const initial = [...g.artifacts];
     g.artifacts.push({ type, name: type, x: p.x, y: p.y });
     g.tryPickup(p);
     assert.equal(p.artifact, type);
-    assert.equal(g.artifacts.length, 0);
+    assert.deepEqual(g.artifacts, initial);
     if (type === '照妖镜') {
       p.angle = Math.PI / 2;
-      assert.equal(g.visible(p, q), false);
+      assert.equal(g.visible(p, q), true);
+      q.char = 0;
+      g.trySkill(q);
+      g.launch(q, Math.PI / 2, 1);
+      assert.equal(q.clones.length, 2);
+      assert.equal(g.phantoms.length, 2);
     }
     g.tryArtifact(p);
     assert.equal(p.artifact, null);
     if (type === '葫芦') assert.ok(q.stun > 0);
     if (type === '芭蕉扇') close(q.y, 4);
-    if (type === '照妖镜') assert.equal(g.visible(p, q), true);
+    if (type === '照妖镜') {
+      assert.equal(q.clones.length, 0);
+      assert.equal(g.phantoms.length, 0);
+      assert.equal(g.ownW(q).state, 'out');
+      close(p.revealUntil - g.roundT, 3);
+    }
+  }
+});
+
+test('2–6 人全图始终落在安全区内，换人观战、移动和转向不改变投影', () => {
+  for (let count = 2; count <= 6; count++) {
+    const g = practice(count);
+    const { width, height } = g.map;
+    close(g.zone.radius, Math.hypot(width, height) / 2);
+    for (const p of [...g.players, ...g.artifacts, ...g.map.pads]) {
+      assert.ok(!g.blocked(p.x, p.y));
+    }
+    for (const view of [
+      { left: 0, right: 1260, top: 0, bottom: 900, touch: false },
+      { left: 96, right: 1852, top: 0, bottom: 854, touch: true },
+      { left: 48, right: 1212, top: 25, bottom: 875, touch: true },
+    ]) {
+      const { X, Y } = arenaProjection(view, g);
+      for (const p of g.players) {
+        g.observerId = p.id;
+        p.angle += Math.PI;
+        p.x = width / 2 - 1;
+        const projection = arenaProjection(view, g);
+        for (const x of [-width / 2, width / 2]) {
+          for (const y of [-height / 2, height / 2]) {
+            assert.ok(X(x) > view.left && X(x) < view.right);
+            assert.ok(Y(y) > view.top && Y(y) < view.bottom);
+            const hit = projection.world({ x: X(x), y: Y(y) });
+            close(hit.x, x);
+            close(hit.y, y);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('背后、远处和墙后均可见，投掷仍受墙体阻挡', () => {
+  const g = practice(6);
+  for (const p of g.players)
+    for (const q of g.players) assert.ok(g.visible(p, q));
+  const [p, q] = g.players;
+  Object.assign(p, { x: 6, y: 0, angle: Math.PI });
+  Object.assign(q, { x: 10, y: 0 });
+  assert.ok(g.visible(p, q) && !g.clearLine(p.x, p.y, q.x, q.y));
+  g.launch(p, 0, 1.5);
+  g.step(0.3);
+  assert.equal(g.ownW(p).bounces, 1);
+  assert.equal(q.hp, q.maxHp);
+  q.alive = false;
+  assert.equal(g.visible(p, q), false);
+});
+
+test('云隙拦住角色但允许飞行神兵越过，落地时回到可拾取处', () => {
+  const g = practice();
+  const [p, q] = g.players;
+  const bank = g.map.height / 2;
+  Object.assign(p, { x: bank - 1, y: 6 });
+  Object.assign(q, { x: g.map.wing + 1, y: 6 });
+  g.keys.d = true;
+  g.launch(p, 0, 1.5);
+  g.step(0.5);
+  assert.ok(p.x < bank && p.x > bank - 1);
+  assert.equal(q.hp, q.maxHp - 3);
+  const w = g.ownW(p);
+  g.dropWeapon(w, (bank + g.map.wing) / 2, 6);
+  g.step(0.6);
+  assert.equal(w.state, 'dropped');
+  assert.ok(!g.blocked(w.x, w.y, 0.3));
+  assert.ok(Math.abs(w.y - 6) < 4 && w.x > 0);
+});
+
+test('三路桥面均能通行，青阵加速离开后失效', () => {
+  for (const side of [-1, 1]) {
+    for (const lane of [-1, 0, 1]) {
+      const g = practice();
+      const p = g.players[0];
+      p.x = side * (g.map.height / 2 - 4);
+      p.y = g.map.bridges[lane + 1];
+      g.keys[side > 0 ? 'd' : 'a'] = true;
+      g.update(dt);
+      close(p.vx * side, lane ? 7.5 : 5);
+      g.step(2);
+      assert.ok(p.x * side > g.map.wing);
+      close(p.vx * side, 5);
+    }
   }
 });
 

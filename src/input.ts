@@ -2,7 +2,7 @@ import { platform as host, type PointerData, type PointerPhase, type KeyPhase } 
 import type { Game, Point, Player } from './game.js';
 import type { Scene } from './render.js';
 import type { Interface } from './interface.js';
-import { zoom } from './arena.js';
+import { arenaProjection } from './projection.js';
 
 // Shared hit regions: both the HUD and touch dispatch use these logical positions.
 export interface Control extends Point {
@@ -12,28 +12,29 @@ export type Layout = ReturnType<typeof controls>;
 export function controls(r: Scene, g: Game) {
   const l = r.left,
     edge = r.right,
-    y = Math.min(715, r.bottom - 142);
+    y = r.bottom;
   const spot = (x: number, y: number, radius: number): Control => ({
     x: g.leftHand ? edge + l - x : x,
     y,
     r: radius,
   });
+  // Use the two gutters so neither thumb covers a corner of the arena.
+  const right = edge - 123;
   return {
-    joy: spot(l + 198, y - 30, 136),
-    main: spot(edge - 159, y, 105),
-    melee: spot(edge - 360, y + 41, 70),
-    dodge: spot(edge - 489, y - 86, 69),
-    skill: spot(edge - 322, y - 155, 70),
-    pick: spot(edge - 520, y - 249, 64),
-    artifact: spot(edge - 128, y - 217, 64),
-    cancel: spot(edge - 195, y - 356, 63),
-    drop: spot(edge - 144, 213, 70),
+    joy: spot(l + 123, y - 175, 107),
+    main: spot(right, y - 140, 84),
+    melee: spot(right + 60, y - 282, 51),
+    dodge: spot(right - 60, y - 282, 51),
+    skill: spot(right, y - 397, 58),
+    pick: spot(right, y - 531, 54),
+    artifact: spot(l + 123, y - 365, 60),
+    cancel: spot(right, y - 531, 54),
+    drop: r.touch
+      ? spot(l + 123, y - 515, 63)
+      : { x: r.actionsRight - 239, y: r.top + 62, r: 54 },
   };
 }
-const near = (p: Point, c: Control) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r + 14;
-function world(r: Scene, g: Game, p: Point): Point {
-  return { x: g.camera.x + (p.x - r.w / 2) / zoom(), y: g.camera.y + (p.y - 468) / zoom() };
-}
+const near = (p: Point, c: Control) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r + 8;
 function vector(p: Point, from: Point) {
   return { dx: p.x - from.x, dy: p.y - from.y };
 }
@@ -53,7 +54,11 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
     g.joy.dy = n < 15 ? 0 : dy / v;
   }
   function aim(p: Point, h: Player) {
-    const { dx, dy } = vector(world(r, g, p), h);
+    const target = arenaProjection(r, g).world(p);
+    // Mouse charges track the map position even when the fighter moves.
+    // Touch charges instead keep their screen-space drag origin.
+    if (g.chargePointer?.mouse) Object.assign(g.chargePointer, target);
+    const { dx, dy } = vector(target, h);
     if (Math.hypot(dx, dy) < 0.1) return;
     if (h.charge) h.charge.angle = Math.atan2(dy, dx);
     else if (!h.action) {
@@ -96,7 +101,12 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
         g.joy.dx = g.joy.dy = 0;
       }
       if (g.chargePointer?.id === id) {
-        if (active) g.primaryUp(h, cancel);
+        if (active) {
+          const k = g.keys;
+          const arrows = k.arrowleft || k.arrowright || k.arrowup || k.arrowdown;
+          if (p.mouse && h.charge && !cancel && !arrows) aim(p, h);
+          g.primaryUp(h, cancel);
+        }
         g.chargePointer = null;
       }
       if (g.lookPointer?.id === id) g.lookPointer = null;
@@ -118,7 +128,7 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
         g.dropPointer = { id, t: 0 };
         return;
       }
-      if (host.touch && !p.mouse) {
+      if (r.touch && !p.mouse) {
         if (near(p, L.joy) && g.joy.id === null) {
           g.joy.id = id;
           joystick(p, L);
@@ -130,7 +140,7 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
           g.skillPointer = { id, target: null };
           return;
         }
-        if (g.getPickup(h) && near(p, L.pick)) return g.tryPickup(h);
+        if (!h.charge && g.getPickup(h) && near(p, L.pick)) return g.tryPickup(h);
         if (h.artifact && near(p, L.artifact)) return g.tryArtifact(h);
         if (!near(p, L.main)) {
           g.lookPointer = { id, x: p.x, y: p.y };
@@ -158,7 +168,7 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
         }
       }
       if (g.skillPointer?.id === id) {
-        const { dx, dy } = vector(world(r, g, p), h),
+        const { dx, dy } = vector(arenaProjection(r, g).world(p), h),
           k = Math.min(1, 10 / (Math.hypot(dx, dy) || 1));
         g.skillPointer.target = { x: h.x + dx * k, y: h.y + dy * k };
       }
@@ -206,7 +216,7 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
     if (k === 'k') g.primaryDown(h);
     if (k === ' ') g.tryDodge(h);
     if (k === 'j') g.tryMelee(h);
-    if (k === 'q') g.trySkill(h, h.char === 3 ? world(r, g, g.pointer) : null);
+    if (k === 'q') g.trySkill(h, h.char === 3 ? arenaProjection(r, g).world(g.pointer) : null);
     if (k === 'e') g.tryPickup(h);
     if (k === 'r') g.tryArtifact(h);
   }

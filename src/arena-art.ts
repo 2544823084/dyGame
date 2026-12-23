@@ -315,28 +315,74 @@ function arc(c: Brush, angle: number) {
   circle(c, 0, 0, 129, null, '#ffffff', 2, -a * 0.91, a * 0.53);
 }
 
-function viewCone(c: Brush, angle: number) {
-  c.translate(192, 192);
-  const a = (angle * Math.PI) / 360;
-  const edge = ramp(c.createLinearGradient(0, 0, 131, 0), [
-    'rgba(255,248,174,0)',
-    'rgba(255,248,174,.36)',
-    'rgba(255,248,174,.1)',
-    'rgba(255,248,174,0)',
-  ]);
+// 雕花栈桥，横向连接岛台。深色桥板与两侧的铜包边都在可走范围内。
+function bridge(c: Brush) {
+  c.fillStyle = '#1e1919';
+  c.fillRect(0, 0, 256, 160);
+  const timber = ramp(c.createLinearGradient(0, 0, 0, 160),
+    ['#251819', '#644436', '#ab6940', '#855032', '#442626', '#23191a']);
+  for (let i = 0; i < 12; i++) {
+    const x = i * 21.3;
+    c.fillStyle = timber;
+    c.fillRect(x + 1, 0, 20, 160);
+    c.fillStyle = '#dda663';
+    c.fillRect(x + 1, 25, 1.5, 110);
+    for (const y of [30, 130]) circle(c, x + 11, y, 2.6, '#d8ae6e', INK);
+  }
+  for (const y of [0, 139]) {
+    c.fillStyle = ramp(c.createLinearGradient(0, y, 0, y + 21), BRONZE);
+    c.fillRect(0, y, 256, 21);
+    c.fillStyle = '#43272a';
+    c.fillRect(0, y + 5, 256, 9);
+    for (let x = 14; x <= 250; x += 38) gem(c, x, y + 10, 10, GOLD);
+  }
+  for (const x of [11, 245]) {
+    c.fillStyle = ramp(c.createLinearGradient(x - 11, 0, x + 11, 0), BRONZE);
+    c.fillRect(x - 11, 0, 22, 160);
+    for (const y of [13, 147]) gem(c, x, y, 14);
+  }
+}
+
+// 风纹与场地圆环分层，只有外圈随风旋转。
+function wind(c: Brush) {
+  const sea = ramp(c.createRadialGradient(80, 80, 16, 80, 80, 77),
+    ['#04625f', '#004041', '#147479', '#052f37']);
+  circle(c, 80, 80, 76, sea, '#49dbce', 5);
+  circle(c, 80, 80, 62, null, '#72e4cf', 2);
+  c.lineCap = 'round';
+  c.strokeStyle = '#bdfff2';
+  c.lineWidth = 7;
   c.beginPath();
-  c.moveTo(0, 0);
-  c.arc(0, 0, 176, -a, a);
-  c.closePath();
-  c.fillStyle = ramp(c.createRadialGradient(0, 0, 6, 0, 0, 176), [
-    'rgba(255,232,137,.14)',
-    'rgba(255,242,193,.06)',
-    'rgba(255,242,193,0)',
-  ]);
-  c.fill();
-  c.strokeStyle = edge;
-  c.lineWidth = 0.65;
+  c.moveTo(43, 69);
+  c.lineTo(83, 69);
+  c.arc(83, 57, 12, Math.PI / 2, -Math.PI, true);
+  c.moveTo(31, 84);
+  c.lineTo(111, 84);
+  c.arc(111, 73, 11, Math.PI / 2, -Math.PI, true);
+  c.moveTo(52, 99);
+  c.lineTo(90, 99);
+  c.arc(90, 110, 11, -Math.PI / 2, Math.PI);
   c.stroke();
+}
+
+// 两翼石坛上的秋树。固定的叶簇分布不影响对局随机数。
+function maple(c: Brush) {
+  let seed = 42;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const palette = ['#551721', '#87251f', '#af3422', '#d4481e', '#fc6d24', '#ffa135', '#ffe19c'];
+  for (const [x, y, size] of [[68, 86, 49], [137, 78, 52], [188, 109, 40],
+    [89, 135, 52], [155, 144, 38], [118, 48, 36]]) {
+    poly(c, [131, 211, 118, 172, x - 6, y, x + 3, y, 141, 172, 146, 208], '#382128');
+    for (let layer = 0; layer < 5; layer++) {
+      for (let i = 0; i < 50; i++) {
+        const a = rand() * TAU, d = Math.sqrt(rand()) * size * (1 - layer * 0.08);
+        const u = x + Math.cos(a) * d, v = y + Math.sin(a) * d * 0.62 - layer * 5;
+        const w = 3 + rand() * (15 - layer * 2);
+        poly(c, [u - w, v, u - w / 2, v - w * 0.5, u + w, v - w * 0.3, u, v + w * 0.6],
+          palette[layer + Math.floor(rand() * 2.2)]);
+      }
+    }
+  }
 }
 
 // Use only standard 2D paths here so both mini-game adapters rasterize identical assets.
@@ -458,5 +504,14 @@ export function prepareArt(r: Scene) {
   for (let i = 0; i < 4; i++) r.paint('arena:weapon' + i, 192, 128, (c: Brush) => weapon(c, i));
   for (let i = 0; i < 3; i++) r.paint('arena:relic' + i, 128, 128, (c: Brush) => relic(c, i));
   for (const a of [70, 100, 120, 140, 150]) r.paint('arena:arc' + a, 320, 320, (c: Brush) => arc(c, a));
-  for (const a of [110, 140]) r.paint('arena:view' + a, 384, 384, (c: Brush) => viewCone(c, a));
+  r.paint('arena:bridge', 256, 160, bridge);
+  r.paint('arena:wind', 160, 160, wind);
+  r.paint('arena:maple', 256, 224, maple);
+  // Reuse only the side tiles and borders so the central emblem stays circular.
+  const floor = r.textures.get('floor')!;
+  const strip = Math.round(floor.w * 0.14);
+  r.paint('arena:wing', strip * 2, floor.h, (c) => {
+    c.drawImage(floor.source, 0, 0, strip, floor.h, 0, 0, strip, floor.h);
+    c.drawImage(floor.source, floor.w - strip, 0, strip, floor.h, strip, 0, strip, floor.h);
+  });
 }

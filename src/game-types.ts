@@ -131,6 +131,7 @@ export interface Player extends Point {
   aiMoveT: number;
   aiRoute: Point[];
   revealUntil: number;
+  windUntil: number;
 }
 
 export type WeaponState =

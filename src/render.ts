@@ -56,6 +56,7 @@ type Paint = (c: CanvasRenderingContext2D, w: number, h: number) => void;
 const rgb = (c: string | number) => (typeof c === 'number' ? c : parseInt(c.slice(1, 7), 16));
 const empty = {};
 export class Scene {
+  readonly touch = p.touch;
   private readonly pool: Sprite[] = [];
   private readonly stage = new Container();
   readonly textures = new Map<string, Asset>();

@@ -3,3 +3,5 @@ docs/*
 dist/*
 .dsh/*
 tools/*
+!tools/build.mjs
+node_modules/

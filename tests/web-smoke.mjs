@@ -55,6 +55,21 @@ async function run(touch) {
   }
   const snapshot = () => page.evaluate(() => window.__fengshen.snapshot());
   const shaders = () => page.evaluate(() => window.__fengshen.shaders());
+  // 在实际松手事件内读出投掷结果。等到下一帧时，两把神兵可能已经相撞落地。
+  async function checkThrow(release) {
+    await page.evaluate(() => {
+      window.throwAtRelease = () => {
+        window.releasedWeapon = window.__fengshen.snapshot().weapons[0].state;
+      };
+      window.addEventListener('pointerup', window.throwAtRelease);
+    });
+    await release();
+    const state = await page.evaluate(() => {
+      window.removeEventListener('pointerup', window.throwAtRelease);
+      return window.releasedWeapon;
+    });
+    assert.equal(state, 'out');
+  }
   // 一次推进全部逻辑帧，仅在最后刷新一次画面。
   const step = (seconds) =>
     page.evaluate((seconds) => {
@@ -153,8 +168,7 @@ async function run(touch) {
       assert.ok(moved.players[0].y < playing.players[0].y - 1);
       assert.ok(moved.players[0].charge >= 0.5);
       assert.ok((await shaders()).aura > initialAura, '触屏蓄力应执行聚气滤镜');
-      await dispatch('touchEnd', []);
-      assert.equal((await snapshot()).weapons[0].state, 'out');
+      await checkThrow(() => dispatch('touchEnd', []));
       await click('pause');
       assert.equal((await snapshot()).state, 'paused');
       await click('menu');
@@ -166,9 +180,8 @@ async function run(touch) {
       assert.ok(moved.players[0].y < playing.players[0].y - 1);
       assert.ok(moved.players[0].charge >= 0.45);
       assert.ok((await shaders()).aura > initialAura, '鼠标蓄力应执行聚气滤镜');
-      await page.mouse.up();
+      await checkThrow(() => page.mouse.up());
       await page.keyboard.up('w');
-      assert.equal((await snapshot()).weapons[0].state, 'out');
       await page.keyboard.press('Escape');
       assert.equal((await snapshot()).state, 'paused');
       await page.keyboard.press('Enter');
@@ -190,6 +203,8 @@ async function run(touch) {
         const actors = game.rig().players;
         const heroes = game.snapshot().players;
         game.step(3.3);
+        // 倒计时结束后，远端两翼的角色仍需逐帧绘制。
+        const active = game.rig().players;
         const before = game.shaders().bolt;
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q' }));
         window.dispatchEvent(new KeyboardEvent('keyup', { key: 'q' }));
@@ -198,9 +213,11 @@ async function run(touch) {
           passes: game.shaders().bolt - before,
           sameHero: heroes[0].char === heroes[4].char,
           idle: [actors[0], actors[4]],
+          animated: active.filter((p, i) => p.name !== actors[i].name || p.time !== actors[i].time).length,
         };
       });
       assert.ok(cast.sameHero);
+      assert.equal(cast.animated, 6, '全图开战后应继续绘制六名神将');
       assert.deepEqual(
         cast.idle.map((p) => p.name),
         ['idle', 'idle'],

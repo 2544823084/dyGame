@@ -1,3 +1,4 @@
+import { battlefield } from './battlefield.js';
 import type {
   Artifact,
   ChargeInfo,
@@ -82,7 +83,7 @@ const CHARS = [
     cd: 15,
     color: '#85c9d5',
     dark: '#31576d',
-    desc: '识破虚实，架住正面攻击，控制回程。',
+    desc: '看穿敌方蓄力弹道，架招并控制回程。',
     tip: '技能后：正面架招 / 回锋折返',
     passive: '更早预警 · 长距突刺',
   },
@@ -98,14 +99,6 @@ const CHARS = [
     tip: '技能后：震地留雷 / 反弹留雷',
     passive: '近战击退 +0.5 米',
   },
-];
-const SPAWNS = [
-  [0, 10],
-  [0, -10],
-  [-17, 2],
-  [17, -2],
-  [-14, -13],
-  [14, 13],
 ];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)),
   lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -166,9 +159,8 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     scores: number[] = [],
     matchStats: MatchStats[] = [],
     initialCount = 4,
-    arenaSize = 48;
-  let camera = { x: 0, y: 10 },
-    observerId = 0,
+    map = battlefield(initialCount);
+  let observerId = 0,
     shake = 0,
     globalT = 0,
     banner: { title: string; sub: string; t: number } | null = null,
@@ -184,32 +176,19 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     pressedControl: PressedControl | null = null;
 
   /* ========== 地图与几何 ========== */
-  const walls: Wall[] = [
-    { x: 7.65, y: -7, w: 0.3, h: 14, gold: -1 },
-    { x: 12.05, y: -7, w: 0.3, h: 14, gold: 1 },
-    { x: -12.35, y: -7, w: 0.3, h: 14, gold: -1 },
-    { x: -7.95, y: -7, w: 0.3, h: 14, gold: 1 },
-    { x: -5.6, y: -8.4, w: 1.5, h: 1.5 },
-    { x: 4.1, y: 6.9, w: 1.5, h: 1.5 },
-    { x: -19, y: 10, w: 2, h: 2 },
-    { x: 17, y: -12, w: 2, h: 2 },
-  ];
-  const itemSpawns = [
-    [-15, -10],
-    [15, 10],
-    [-17, 11],
-    [17, -11],
-    [0, -16],
-    [0, 16],
-  ];
   function circleRect(x: number, y: number, r: number, o: Wall) {
     const nx = clamp(x, o.x, o.x + o.w),
       ny = clamp(y, o.y, o.y + o.h);
     return (x - nx) ** 2 + (y - ny) ** 2 < r * r;
   }
-  function blocked(x: number, y: number, r = 0.4) {
-    if (Math.abs(x) > arenaSize / 2 - r || Math.abs(y) > arenaSize / 2 - r) return true;
-    return walls.some((o) => circleRect(x, y, r, o));
+  function blocked(x: number, y: number, r = C.actorR, flying = false) {
+    if (Math.abs(x) > map.width / 2 - r || Math.abs(y) > map.height / 2 - r) return true;
+    return map.walls.some((o) => circleRect(x, y, r, o)) ||
+      (!flying && map.gaps.some((o) => circleRect(x, y, r, o)));
+  }
+  function groundLine(x: number, y: number, tx: number, ty: number, r: number) {
+    return !sweepWorld(x, y, tx - x, ty - y, r) &&
+      !map.gaps.some((gap) => sweepRect(x, y, tx - x, ty - y, r, gap));
   }
   function moveBody(p: Player, dx: number, dy: number) {
     let hit = false;
@@ -269,16 +248,16 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
   }
   function sweepWorld(x: number, y: number, dx: number, dy: number, r = 0.2): Collision | null {
     let best: Collision | null = null;
-    for (const o of walls) {
+    for (const o of map.walls) {
       const h = sweepRect(x, y, dx, dy, r, o);
       if (h && (!best || h.t < best.t)) best = h;
     }
-    const bound = arenaSize / 2;
+    const halfW = map.width / 2, halfH = map.height / 2;
     const targets = [];
-    if (dx > 0) targets.push({ v: (bound - r - x) / dx, nx: -1, ny: 0 });
-    if (dx < 0) targets.push({ v: (-bound + r - x) / dx, nx: 1, ny: 0 });
-    if (dy > 0) targets.push({ v: (bound - r - y) / dy, nx: 0, ny: -1 });
-    if (dy < 0) targets.push({ v: (-bound + r - y) / dy, nx: 0, ny: 1 });
+    if (dx > 0) targets.push({ v: (halfW - r - x) / dx, nx: -1, ny: 0 });
+    if (dx < 0) targets.push({ v: (-halfW + r - x) / dx, nx: 1, ny: 0 });
+    if (dy > 0) targets.push({ v: (halfH - r - y) / dy, nx: 0, ny: -1 });
+    if (dy < 0) targets.push({ v: (-halfH + r - y) / dy, nx: 0, ny: 1 });
     for (const t of targets)
       if (t.v >= 0 && t.v <= 1 && (!best || t.v < best.t))
         best = { t: t.v, nx: t.nx, ny: t.ny, outer: true };
@@ -306,16 +285,21 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       }
     return { x: 0, y: 0 };
   }
-  function findPath(sx: number, sy: number, tx: number, ty: number, radius = 0.32): Point[] {
-    const half = Math.floor(arenaSize / 2),
-      key = (x: number, y: number) => `${x},${y}`,
-      toCell = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) }),
-      s = toCell(sx, sy),
-      goal = toCell(tx, ty),
+  function findPath(sx: number, sy: number, tx: number, ty: number, radius: number, flying = false): Point[] {
+    // 圆形角色贴着墙角时，四舍五入可能会把起点放进墙里，导致第一步穿墙。
+    const candidates = [];
+    for (const x of [Math.floor(sx), Math.ceil(sx)])
+      for (const y of [Math.floor(sy), Math.ceil(sy)])
+        if (!blocked(x, y, radius, flying)) candidates.push({ x, y });
+    const start = { x: sx, y: sy };
+    const s = candidates.sort((a, b) => dist(a, start) - dist(b, start))[0];
+    if (!s) return [];
+    const key = (x: number, y: number) => `${x},${y}`,
+      goal = { x: Math.round(tx), y: Math.round(ty) },
       queue = [s],
       seen = new Map<string, Point | null>([[key(s.x, s.y), null]]);
     let end: Point | null = null;
-    for (let q = 0; q < queue.length && q < 5000; q++) {
+    for (let q = 0; q < queue.length; q++) {
       const n = queue[q];
       if (Math.abs(n.x - goal.x) + Math.abs(n.y - goal.y) <= 1) {
         end = n;
@@ -329,7 +313,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       ]) {
         const a = { x: n.x + dx, y: n.y + dy },
           k = key(a.x, a.y);
-        if (Math.abs(a.x) > half || Math.abs(a.y) > half || seen.has(k) || blocked(a.x, a.y, radius))
+        if (seen.has(k) || blocked(a.x, a.y, radius, flying))
           continue;
         seen.set(k, n);
         queue.push(a);
@@ -341,7 +325,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       out.unshift({ x: end.x, y: end.y });
       end = seen.get(key(end.x, end.y)) ?? null;
     }
-    return out.slice(1);
+    return dist(start, s) < 0.3 ? out.slice(1) : out;
   }
   /* ========== 对局生命周期 ========== */
   function ownW(p: Player) {
@@ -379,12 +363,16 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     roundWinner = null;
     roundEndT = 0;
     observerId = 0;
-    arenaSize = [0, 0, 32, 40, 48, 55, 60][initialCount];
+    map = battlefield(initialCount);
+    const startRadius = Math.hypot(map.width, map.height) / 2;
     const hp = gameMode === 'quick' ? 3 : 5;
     players = [];
     weapons = [];
     phantoms = [];
-    artifacts = [];
+    // 两个对角桥头各放一件法宝，不与任何初始出生点重合。
+    artifacts = map.itemSpawns
+      .filter(([x, y]) => x * y < 0)
+      .map(([x, y]) => ({ x, y, type: '葫芦', name: '紫金葫芦' }));
     thunders = [];
     zones = [];
     particles = [];
@@ -393,7 +381,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     tutorialStep = round === 1 ? 0 : 9;
     for (let i = 0; i < initialCount; i++) {
       const ci = i === 0 ? selected : (selected + i) % 4,
-        sp = SPAWNS[i];
+        sp = map.spawns[i];
       players.push({
         id: i,
         char: ci,
@@ -410,7 +398,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
         y: sp[1],
         px: sp[0],
         py: sp[1],
-        angle: i % 2 ? Math.PI / 2 : -Math.PI / 2,
+        angle: Math.atan2(-sp[1], -sp[0]),
         hp,
         maxHp: hp,
         alive: true,
@@ -448,6 +436,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
         aiMoveT: 0,
         aiRoute: [],
         revealUntil: 0,
+        windUntil: 0,
       });
       weapons.push({
         owner: i,
@@ -489,20 +478,18 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       });
     }
     zone = {
-      startRadius: arenaSize / Math.SQRT2,
-      radius: arenaSize / Math.SQRT2,
+      startRadius,
+      radius: startRadius,
       shrinkAt: [0, 0, 40, 50, 60, 75, 75][initialCount],
       warned: false,
       shrinking: false,
       shrinkStart: 0,
-      shrinkFrom: arenaSize / Math.SQRT2,
+      shrinkFrom: startRadius,
       shrinkDuration: 30,
       duel: false,
       quiet: 0,
       finalWarn: false,
     };
-    camera.x = players[0].x;
-    camera.y = players[0].y;
     banner = { title: `第 ${round} 回合`, sub: '神兵归位 · 自由混战', t: 2.1 };
     state = 'countdown';
     roundEndT = 3.15;
@@ -942,7 +929,9 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       sound('throw');
     } else {
       p.revealUntil = roundT + 3;
-      notify(p.id === 0 ? '照妖镜 · 显现周围敌人' : '照妖镜正在扫描', '#c8d9f0', 1.5);
+      for (const other of players) if (other !== p) other.clones = [];
+      phantoms = phantoms.filter((w) => w.owner === p.id);
+      notify(p.id === 0 ? '照妖镜 · 破除幻影，预见敌方弹道 3 秒' : '照妖镜正在扫描', '#c8d9f0', 1.5);
     }
     p.artifact = null;
     sound('skill');
@@ -1017,32 +1006,9 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     });
   }
   /* ========== 玩家、AI 与战斗更新 ========== */
+  // 所有人共享全图视野。只有攻击、拾取和寻路需要检测遮挡。
   function visible(observer: Player, target: Player) {
-    if (!observer || !target.alive) return false;
-    const d = dist(observer, target);
-    if (observer.revealUntil > roundT && d <= 15) return true;
-    if (observer.char === 2 && observer.buff > 0 && d <= 25) return true;
-    const radius = 18,
-      angle = ((110 + (observer.char === 1 ? 30 : 0)) * Math.PI) / 360;
-    if (d > radius) return false;
-    if (
-      d > 0.8 &&
-      angleDiff(Math.atan2(target.y - observer.y, target.x - observer.x), observer.angle) > angle
-    )
-      return false;
-    return clearLine(observer.x, observer.y, target.x, target.y);
-  }
-  function pointVisible(observer: Player, x: number, y: number) {
-    const d = Math.hypot(x - observer.x, y - observer.y);
-    if (observer.char === 2 && observer.buff > 0 && d <= 25) return true;
-    if (d > 18) return false;
-    if (
-      d > 0.8 &&
-      angleDiff(Math.atan2(y - observer.y, x - observer.x), observer.angle) >
-        ((110 + (observer.char === 1 ? 30 : 0)) * Math.PI) / 360
-    )
-      return false;
-    return clearLine(observer.x, observer.y, x, y);
+    return !!observer && target.alive;
   }
   function nearestEnemy(p: Player, max = 18): Player | null {
     return (
@@ -1065,16 +1031,23 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     }
     return null;
   }
-  // 失去目标时沿可行路径回到阵内，避免两翼角色在边界不停顶墙。
-  function patrol(p: Player, w: Weapon): Point {
-    if (w.state === 'dropped' && dist(p, w) < 12 && clearLine(p.x, p.y, w.x, w.y)) return w;
-    if (!sweepWorld(p.x, p.y, -p.x, -p.y, C.actorR)) return { x: 0, y: 0 };
-    if (roundT >= p.aiMoveT) {
-      p.aiRoute = findPath(p.x, p.y, 0, 0, C.actorR);
-      p.aiMoveT = roundT + 1.5;
+  // 全图索敌与射程分开。隔墙也能追踪目标，但必须绕墙、过桥才能接近。
+  const center = { x: 0, y: 0 };
+  function patrol(p: Player, dest: Point): Point {
+    const reachable = (q: Point) => groundLine(p.x, p.y, q.x, q.y, C.actorR);
+    if (reachable(dest)) {
+      p.aiRoute.length = 0;
+      p.aiMoveT = 0;
+      return dest;
     }
-    while (p.aiRoute.length && dist(p, p.aiRoute[0]) < 0.65) p.aiRoute.shift();
-    return p.aiRoute[0] || { x: 0, y: 0 };
+    const last = p.aiRoute[p.aiRoute.length - 1];
+    if (roundT >= p.aiMoveT || (last && dist(last, dest) > 4)) {
+      p.aiRoute = findPath(p.x, p.y, dest.x, dest.y, C.actorR);
+      p.aiMoveT = roundT + 1;
+    }
+    // 跳过能直达的中间格，避免在拐角提前切入障碍。
+    while (p.aiRoute.length > 1 && reachable(p.aiRoute[1])) p.aiRoute.shift();
+    return p.aiRoute[0] || dest;
   }
   function aiThink(p: Player, dt: number) {
     p.aiThink -= dt;
@@ -1082,7 +1055,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     if (p.charge) {
       const t = nearestEnemy(p, 22);
       if (t) p.charge.angle = Math.atan2(t.y - p.y, t.x - p.x);
-      if (p.charge.t >= p.aiCharge) primaryUp(p);
+      if (p.charge.t >= p.aiCharge) primaryUp(p, !t);
       return;
     }
     if (p.aiThink > 0) return;
@@ -1094,7 +1067,8 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
         return;
       }
     }
-    const target = nearestEnemy(p, 18);
+    const retreat = zone?.shrinking && dist(p, center) > Math.max(zone.radius * 0.8, zone.radius - 4);
+    const target = retreat ? null : nearestEnemy(p, 18);
     let mx = 0,
       my = 0;
     if (target) {
@@ -1122,18 +1096,30 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
           mx = Math.cos(a) * 0.65;
           my = Math.sin(a) * 0.65;
         }
+        // 神兵可以飞过云隙，追击的神将仍需走桥。
+        if (d >= 5 && !groundLine(p.x, p.y, target.x, target.y, C.actorR)) {
+          const dest = patrol(p, target);
+          mx = dest.x - p.x;
+          my = dest.y - p.y;
+        }
       } else {
         if (d < 1.08) tryMelee(p);
-        mx = Math.cos(a);
-        my = Math.sin(a);
-        if (w.state === 'out' && w.age > 0.5 && dist(p, target) < 6 && random() < 0.25)
+        const dest = patrol(p, w.state === 'dropped' ? w : target);
+        mx = dest.x - p.x;
+        my = dest.y - p.y;
+        if (w.state === 'out' && w.age > 0.5 && d < 6 && random() < 0.25)
           startReturn(w, true);
       }
       if (p.skillCd <= 0 && d < 13 && random() < 0.12)
         trySkill(p, p.char === 3 ? { x: target.x, y: target.y } : null);
       if (p.artifact && d < 5 && random() < 0.1) tryArtifact(p);
     } else {
-      const dest = patrol(p, w);
+      const enemy = players
+        .filter((q) => q.alive && q !== p)
+        .sort((a, b) => dist(p, a) - dist(p, b))[0];
+      const relic = !p.artifact && artifacts.find((a) => dist(p, a) < 9);
+      const goal = w.state === 'dropped' && dist(p, w) < 12 ? w : relic || enemy;
+      const dest = patrol(p, retreat || !goal ? center : goal);
       mx = dest.x - p.x;
       my = dest.y - p.y;
       if (Math.hypot(mx, my) < 0.1) {
@@ -1201,6 +1187,11 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
         my /= l;
       }
       let speed = isArmed(p) ? 5 : 5.6;
+      if (map.pads.some((pad) => dist(p, pad) <= pad.r)) {
+        if (p.windUntil <= roundT) burst(p.x, p.y, '#64ffe6', 10, 4);
+        p.windUntil = roundT + 1.2;
+      }
+      if (p.windUntil > roundT) speed *= 1.5;
       if (p.charge) speed *= 0.8;
       if (p.char === 1 && p.buff > 0) speed *= 1.5;
       if (p.slowT > 0) speed *= 1 - p.slow;
@@ -1289,6 +1280,9 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       p.angle = Math.atan2(ay, ax);
       if (p.charge) p.charge.angle = p.angle;
       p.manualAim = 0.2;
+    } else if (p.charge && chargePointer?.mouse) {
+      const dx = chargePointer.x - p.x, dy = chargePointer.y - p.y;
+      if (Math.hypot(dx, dy) > 0.1) p.angle = p.charge.angle = Math.atan2(dy, dx);
     }
     p.moveX = x;
     p.moveY = y;
@@ -1457,7 +1451,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     } else {
       w.pathTimer -= dt;
       if (w.pathTimer <= 0 || !w.path.length) {
-        w.path = findPath(w.x, w.y, p.x, p.y);
+        w.path = findPath(w.x, w.y, p.x, p.y, 0.32, true);
         w.pathTimer = 0.5;
       }
       while (w.path.length && Math.hypot(w.x - w.path[0].x, w.y - w.path[0].y) < 0.4) w.path.shift();
@@ -1668,11 +1662,11 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
           }
     }
     zones = zones.filter((z) => z.t > 0);
-    if (roundT >= 10 && artifacts.length < 3 && aliveCount() > 2) {
+    if (!zone?.shrinking && artifacts.length < 3) {
       itemTimer -= dt;
       if (itemTimer <= 0) {
-        itemTimer = 20;
-        const options = itemSpawns.filter(
+        itemTimer = 15;
+        const options = map.itemSpawns.filter(
           (s) =>
             !blocked(s[0], s[1], 0.5) &&
             players.every((p) => !p.alive || Math.hypot(p.x - s[0], p.y - s[1]) >= 3) &&
@@ -1871,13 +1865,10 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     updatePhantoms(dt);
     updateZone(dt);
     updateWorld(dt);
-    const focus = players[observerId] || players[0];
-    camera.x += (focus.x - camera.x) * Math.min(1, dt * 6);
-    camera.y += (focus.y - camera.y) * Math.min(1, dt * 6);
     if (
       players[0].alive &&
       tutorialStep === 0 &&
-      Math.hypot(players[0].x - SPAWNS[0][0], players[0].y - SPAWNS[0][1]) > 2
+      Math.hypot(players[0].x - map.spawns[0][0], players[0].y - map.spawns[0][1]) > 2
     )
       tutorialStep = 1;
     for (const s of weapons)
@@ -1956,11 +1947,9 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     C,
     CHARS,
     TAU,
-    SPAWNS,
     keys,
     pointer,
-    walls,
-    itemSpawns,
+    get map() { return map; },
     clamp,
     lerp,
     dist,
@@ -2004,7 +1993,6 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     releaseWeapon,
     dropWeapon,
     visible,
-    pointVisible,
     nearestEnemy,
     damage,
     attacker,
@@ -2060,12 +2048,6 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     },
     get initialCount() {
       return initialCount;
-    },
-    get arenaSize() {
-      return arenaSize;
-    },
-    get camera() {
-      return camera;
     },
     get shake() {
       return shake;
