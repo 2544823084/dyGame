@@ -6,7 +6,7 @@ import { samplePlayer } from './actors.js';
 import type { Scene } from './render.js';
 import type { Game, Player, Weapon, Point, Artifact, Thunder, Zone, Phantom } from './game.js';
 import { drawAura, drawBolt } from './shaders.js';
-import { prepareArt } from './arena-art.js';
+import { combatTints as colors, prepareArt } from './arena-art.js';
 
 interface ArenaView extends ReturnType<typeof arenaProjection> {
   r: Scene;
@@ -21,7 +21,6 @@ const TAU = Math.PI * 2;
 const depth = layout.depthScale;
 const screenAngle = (a: number) => Math.atan2(Math.sin(a) * depth, Math.cos(a));
 const { cos, sin, min, max, abs, hypot, atan2 } = Math;
-const colors = [0xffa22c, 0xff5167, 0x229bff, 0xab65fb];
 const limit = (n: number) => min(1, max(0, n));
 const hex = (s: string) => parseInt(s.slice(1, 7), 16);
 
@@ -158,7 +157,9 @@ function missile(v: ArenaView, w: Weapon | Phantom, ghost = false) {
   const id = w.char ?? g.players[w.owner].char;
   const full = w.full && w.bounces === 0 && w.state === 'out';
   const returning = w.state === 'return';
-  const tint = w.rally ? 0xff394c : returning ? 0x00bcce : full ? 0xffa515 : colors[id];
+  // A missed throw can still freeze on the way back. Phantom shots never carry frost.
+  const frost = 'frost' in w && w.frost;
+  const tint = w.rally ? 0xff394c : frost ? 0x36bcff : returning ? 0x00bcce : full ? 0xffa515 : colors[id];
   const strength = ghost ? 0.4 : 1, kSize = v.scale;
   const trail = w.trail;
   for (let j = 0; j < trail.length; j++) {
@@ -180,15 +181,21 @@ function missile(v: ArenaView, w: Weapon | Phantom, ghost = false) {
       const shift = sin(t * 10 + j * 0.6) * (21 - 12 * amt) * kSize;
       const sx = px - shift * sin(a),
         sy = py + shift * cos(a);
-      r.image('arena:spark', sx, sy, 23 * amt, 8 * amt, { rotation: a, alpha: k, tint, add: true });
+      if (frost) {
+        const d = (21 + amt * 18) * kSize;
+        r.image('arena:snow', sx, sy, d, d, { rotation: t * 2 + j, alpha: k });
+      } else {
+        r.image('arena:spark', sx, sy, 23 * amt, 8 * amt, { rotation: a, alpha: k, tint, add: true });
+      }
     }
   }
   r.image('arena:cast', x + 22 * kSize, y + 25 * kSize, 78 * kSize, 28 * kSize, { alpha: strength });
-  if (!ghost && r.gpu && (returning || full || w.rally)) {
+  if (!ghost && r.gpu && (returning || full || w.rally || frost)) {
     drawAura(r, x, y, (full ? 179 : 147) * kSize, t, tint, full ? 1.04 : 0.87, returning);
   } else {
     sigil(r, x, y, (full ? 93 : 74) * kSize, tint, -w.spin, strength * (full ? 0.88 : 0.52));
   }
+  if (frost) r.image('arena:snow', x, y, 114 * kSize, 114 * kSize, { rotation: -t * 3, alpha: 0.83 });
   weapon(r, id, x, y, w.spin, (full ? 104 : 92) * kSize, strength);
   flare(r, x + 31 * kSize * cos(w.spin), y + 31 * kSize * sin(w.spin), 78 * kSize, 0xfff8d7, strength * 0.78);
 }
@@ -198,7 +205,7 @@ function swing(v: ArenaView, p: Player, x: number, y: number, alpha: number) {
   const a = p.action;
   if (a?.type !== 'melee') return;
   const distance = a.armed ? (p.char === 2 ? 3 : 2.5) : 1.2;
-  const arc = (a.armed ? [140, 120, 70, 120][p.char] : 70) + (p.char === 1 ? 30 : 0);
+  const arc = (a.armed ? (p.char === 0 ? 140 : p.char === 2 ? 70 : 120) : 70) + (p.char === 1 ? 30 : 0);
   const d = (distance * z * 320) / 147;
   const phase = limit((a.t - a.windup) / (a.duration - a.windup));
   const early = a.t <= 0.115;
@@ -246,12 +253,11 @@ function charge(v: ArenaView, p: Player, x: number, y: number, alpha: number) {
   if (full) flare(r, x, y, (145 + sin(t * 22) * 28) * k, 0xffed99, alpha * 0.95);
 }
 
-// The four active powers get their own motion signatures as well as a color.
-// Timing comes from the live buff so pause, hit-stop and reset stay in sync.
+// Use the skill event so the opening pulse stays in sync with different buff durations.
 function power(v: ArenaView, p: Player, x: number, y: number, alpha: number) {
   const { r, t, scale: k } = v;
   const color = colors[p.char];
-  const elapsed = (p.char === 1 || p.char === 2 ? 3 : 4) - p.buff;
+  const elapsed = v.g.roundT - p.events.skill;
   const pulse = limit(elapsed / 0.35);
   if (alpha === 1 && pulse < 1) {
     drawAura(r, x, y, (145 + pulse * 162) * k, t, color, 1 - pulse);
@@ -300,21 +306,59 @@ function power(v: ArenaView, p: Player, x: number, y: number, alpha: number) {
         });
       }
       break;
+    case 4: {
+      const d = (170 + 6 * sin(elapsed * 5)) * k;
+      r.image('arena:bagua', x, y - 36 * k, d, d, { rotation: elapsed * 0.52, alpha });
+      break;
+    }
+    case 5:
+      for (const side of [-1, 1]) {
+        const u = elapsed * 4 + side * 1.5;
+        const fx = x + side * (47 + 5 * cos(u)) * k;
+        const fy = y - (31 + 16 * sin(u)) * k;
+        glow(r, fx, fy, 66 * k, 72 * k, color, 0.7 * alpha);
+        r.image('arena:foxfire', fx, fy, 30 * k, 35 * k, { rotation: 0.3 * side, alpha });
+      }
+      break;
+    case 6:
+      for (let i = 0; i < 3; i++) {
+        const a = elapsed * 2 + i * TAU / 3;
+        r.image('arena:snow', x + cos(a) * 62 * k, y + (sin(a) * 53 - 33) * k,
+          35 * k, 35 * k, { rotation: -a, alpha });
+      }
+      break;
+    case 7: {
+      // Limit the trail when the hero emerges on the far side of a wall.
+      const speed = hypot(p.vx, p.vy);
+      if (speed < 0.2) break;
+      const dx = p.vx / speed, dy = p.vy / speed;
+      for (let i = 0; i < 6; i++) {
+        const u = (elapsed * 2.7 + i / 6) % 1;
+        const back = 14 + u * min(speed, 10) * 10;
+        const side = (i % 2 ? -1 : 1) * (16 + 24 * u);
+        const lift = 82 * u * (1 - u);
+        const sx = x - (dx * back + dy * side) * k;
+        const sy = y + ((dx * side - dy * back) * depth - lift) * k;
+        const d = (38 - 19 * u) * k;
+        r.image('arena:dust', sx, sy, d, d, { rotation: i + u * 4, alpha: alpha * (1 - u * u) });
+      }
+      break;
+    }
   }
 }
 
-function fighter(v: ArenaView, p: Player, body: Point = p) {
+function fighter(v: ArenaView, p: Player, body: Point & { angle: number } = p) {
   const { r, g, z, t, obs, X, Y } = v;
   const x = X(body.x),
     y = Y(body.y);
   if (!onScreen(v, x, y, 205)) return;
-  const ghost = body !== p,
-    alpha = ghost ? 0.45 : 1;
+  const ghost = body !== p, fox = ghost && p.char === 5;
+  const alpha = fox ? 0.68 : ghost ? 0.45 : 1;
   const own = p.id === obs.id && !ghost;
   const a = p.action,
     dodge = a?.type === 'dodge',
     melee = a?.type === 'melee';
-  const dir = cos(p.angle) < -0.02 ? -1 : 1;
+  const dir = cos(fox ? body.angle : p.angle) < -0.02 ? -1 : 1;
   const pose = samplePlayer(g, p);
   const tint = colors[p.char];
   const k = v.scale;
@@ -323,14 +367,20 @@ function fighter(v: ArenaView, p: Player, body: Point = p) {
   // Cast shadows fall to the lower right, matching the sun in art/lagoon.py.
   r.image('arena:cast', x + 31 * k, y + 21 * k, 115 * k, 66 * k, { rotation: .51, alpha });
   r.image('arena:shadow', x, y + 4 * k, 70 * k, 38 * k, { alpha });
-  if (own) r.image('arena:player', x, y + 3 * k, 112 * k, 73 * k);
+  // Stationary fox spirits block a throw. Only the monkey's clones mimic attacks.
+  if (fox) {
+    power(v, p, x, y, alpha);
+    drawMascot(r, pose, p.char, x, sy, size, dir, alpha, 0xffbadf);
+    return;
+  }
   if (melee) swing(v, p, x, y, alpha);
   if (p.buff > 0 || p.stun > 0 || p.slowT > 0) {
     const col = p.stun > 0 || p.slowT > 0 ? 0xb879ff : tint;
     glow(r, x, sy, 172 * k, 178 * k, col, 0.48 * alpha);
-    sigil(r, x, y - 9 * k, 130 * k, col, t * 1.4, 0.66 * alpha);
+    if (p.char !== 4 || !p.buff) sigil(r, x, y - 9 * k, 130 * k, col, t * 1.4, 0.66 * alpha);
     if (p.buff > 0) power(v, p, x, y, alpha);
   }
+  if (own) r.image('arena:player', x, y + 3 * k, 112 * k, 73 * k);
   if (own && !p.charge && !melee) {
     const a = screenAngle(p.angle);
     const distance = 65 * k + 10;
@@ -406,7 +456,7 @@ function labels(v: ArenaView) {
           : p.detain !== null
             ? '扣押中'
             : p.empowered
-              ? '神技强化'
+              ? p.char === 6 ? '冰封待发' : '神技强化'
               : p.windUntil > g.roundT
                 ? '乘风'
                 : '';

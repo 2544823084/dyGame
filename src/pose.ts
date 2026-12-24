@@ -39,6 +39,10 @@ const grips = [
   { offset: 16, a: 0, size: 61 },
   { offset: 20, a: -0.28, size: 72 },
   { offset: 10, a: -1, size: 62 },
+  { offset: 19, a: -0.36, size: 78 },
+  { offset: 16, a: -0.42, size: 74 },
+  { offset: 21, a: -0.4, size: 80 },
+  { offset: 14, a: -0.95, size: 76 },
 ];
 
 /** One mutable pose per player. Mirroring is deferred to the draw call so

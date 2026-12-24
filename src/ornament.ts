@@ -182,7 +182,14 @@ export function glyph(r: Scene, name: Glyph, x: number, y: number, size: number,
   r.image(key, x, y, size, size, opt);
 }
 export const ink = '#173455';
-export const accents = ['#ffd149', '#ff776a', '#6eecdf', '#bd9dff'];
+// Top and shaded rim of each hero's podium, in roster order.
+const podiums = [
+  ['#ffd149', '#d2711d'], ['#ff776a', '#b32847'],
+  ['#6eecdf', '#09799f'], ['#bd9dff', '#6632b4'],
+  ['#a1ef8a', '#168868'], ['#ff9fc9', '#c32f76'],
+  ['#8eefff', '#276cce'], ['#ffac56', '#ac4823'],
+];
+export const accents = podiums.map(([tint]) => tint);
 
 // Draw rounded rectangles without relying on Path2D or roundRect on mini hosts.
 function roundBox(c: Context, x: number, y: number, w: number, h: number, radius: number,
@@ -275,11 +282,9 @@ export function initArt(r: Scene) {
     c.fillStyle = fade;
     c.fillRect(0,0,96,96);
   });
-  for (let i = 0; i < 4; i++) {
+  podiums.forEach(([tint, base], i) => {
     r.paint('lobby:stage' + i, 640, 228, (c) => {
       c.scale(2, 2);
-      const base = ['#d2711d', '#b32847', '#09799f', '#6632b4'][i];
-      const tint = accents[i];
       const bevel = gradient(c, 320, [base, tint, '#fff5dc', tint, base, base, tint], true);
       oval(c, 160, 67, 159, 46, base);
       for (let y = 64; y >= 46; y -= 2) oval(c, 160, y, 159, 46, bevel);
@@ -288,7 +293,7 @@ export function initArt(r: Scene) {
       oval(c, 160, 44, 144, 38, gradient(c, 82, [base, tint, tint, '#fffde0']));
       oval(c, 160, 45, 137, 33, gradient(c, 78, [tint, '#fff6d9', tint]));
     });
-  }
+  });
   r.paint('lobby:burst', 512, 512, (c) => {
     c.translate(256, 256);
     for (let i = 0; i < 18; i++) {

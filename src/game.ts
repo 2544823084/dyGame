@@ -51,9 +51,12 @@ const C = {
   interact: 1.5,
   detainTime: 5,
 };
+// Character indices double as saved selection IDs. Each hero has its own
+// artwork and weapon mount, and shares one of four base animation rigs.
 const CHARS = [
   {
     name: '孙悟空',
+    rig: 0,
     title: '移形换影',
     weapon: '金箍棒',
     skill: '虚实三路',
@@ -66,6 +69,7 @@ const CHARS = [
   },
   {
     name: '哪吒',
+    rig: 1,
     title: '踏火追风',
     weapon: '乾坤圈',
     skill: '风火回环',
@@ -78,6 +82,7 @@ const CHARS = [
   },
   {
     name: '二郎神',
+    rig: 2,
     title: '洞察回锋',
     weapon: '三尖两刃刀',
     skill: '天眼回锋',
@@ -90,6 +95,7 @@ const CHARS = [
   },
   {
     name: '雷震子',
+    rig: 3,
     title: '雷印封路',
     weapon: '黄金棍',
     skill: '雷印封路',
@@ -99,6 +105,58 @@ const CHARS = [
     desc: '落雷截击神兵，雷区限制对手走位。',
     tip: '技能后：震地留雷 / 反弹留雷',
     passive: '近战击退 +0.5 米',
+  },
+  {
+    name: '姜子牙',
+    rig: 2,
+    title: '玉虚太公',
+    weapon: '打神鞭',
+    skill: '八卦护身',
+    cd: 14,
+    color: '#48c590',
+    dark: '#226351',
+    desc: '结阵护体 3 秒，抵挡一次敌方攻击。',
+    tip: '护盾挡一次攻击，圈外仍会掉血',
+    passive: '受击后退距离减少 40%',
+  },
+  {
+    name: '苏妲己',
+    rig: 3,
+    title: '九尾灵狐',
+    weapon: '灵狐扇',
+    skill: '妖狐魅影',
+    cd: 12,
+    color: '#ff6598',
+    dark: '#91345c',
+    desc: '向前跃进，留下两道狐影挡住飞兵。',
+    tip: '狐影可拦截去程神兵，持续 3 秒',
+    passive: '神兵回程速度提高 20%',
+  },
+  {
+    name: '敖丙',
+    rig: 2,
+    title: '东海龙子',
+    weapon: '龙牙戟',
+    skill: '霜龙吐息',
+    cd: 13,
+    color: '#43ccf1',
+    dark: '#1c5b85',
+    desc: '4 秒内投出的下一戟可冻住首个目标。',
+    tip: '首个命中的对手定身 0.8 秒',
+    passive: '投掷距离提高 12.5%',
+  },
+  {
+    name: '土行孙',
+    rig: 3,
+    title: '遁地奇兵',
+    weapon: '镔铁棍',
+    skill: '地行术',
+    cd: 11,
+    color: '#ed7736',
+    dark: '#7b422a',
+    desc: '加速 3 秒，迎着掩体走可遁至另一侧。',
+    tip: '移速提高 40%，过海仍需走桥',
+    passive: '闪避冷却缩短 0.5 秒',
   },
 ];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)),
@@ -157,6 +215,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     roundT = 0,
     roundEndT = 0,
     roundWinner: number | null = null,
+    roster: number[] = [],
     scores: number[] = [],
     matchStats: MatchStats[] = [],
     initialCount = 4,
@@ -188,15 +247,37 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       (!flying && map.gaps.some((o) => circleRect(x, y, r, o)));
   }
   function groundLine(x: number, y: number, tx: number, ty: number, r: number) {
-    return !sweepWorld(x, y, tx - x, ty - y, r) &&
-      !map.gaps.some((gap) => sweepRect(x, y, tx - x, ty - y, r, gap));
+    return !sweepWorld(x, y, tx - x, ty - y, r) && !crossesWater(x, y, tx, ty, r);
   }
-  function moveBody(p: Player, dx: number, dy: number) {
+  function crossesWater(x: number, y: number, tx: number, ty: number, r: number) {
+    return map.gaps.some((gap) => sweepRect(x, y, tx - x, ty - y, r, gap));
+  }
+  // Cross a single obstacle atomically. The fighter always ends a tick on
+  // solid, open ground, even when the skill expires or a stun interrupts it.
+  function tunnel(p: Player, dx: number, dy: number) {
+    const wall = map.walls.find((o) => circleRect(p.x + dx, p.y + dy, C.actorR, o));
+    if (!wall) return false;
+    const length = Math.hypot(dx, dy);
+    const limit = Math.hypot(wall.w, wall.h) + 2 * C.actorR + 0.2;
+    for (let d = length; d <= limit; d += 0.1) {
+      const x = p.x + dx * d / length, y = p.y + dy * d / length;
+      if (circleRect(x, y, C.actorR, wall)) continue;
+      if (blocked(x, y) || crossesWater(p.x, p.y, x, y, C.actorR)) return false;
+      burst(p.x, p.y, '#ed994d', 10, 3);
+      p.x = x;
+      p.y = y;
+      burst(x, y, '#ffc969', 12, 4);
+      return true;
+    }
+    return false;
+  }
+  function moveBody(p: Player, dx: number, dy: number, walking = false) {
     let hit = false;
     const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.18));
     for (let i = 0; i < n; i++) {
       const sx = dx / n,
         sy = dy / n;
+      if (walking && p.char === 7 && p.buff > 0 && (sx || sy) && tunnel(p, sx, sy)) continue;
       if (!blocked(p.x + sx, p.y, C.actorR)) p.x += sx;
       else hit = true;
       if (!blocked(p.x, p.y + sy, C.actorR)) p.y += sy;
@@ -340,6 +421,14 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     return s === 'out' || s === 'return';
   }
   function newMatch() {
+    // Draw opponents without replacement. Keep the same hero for each
+    // scoreboard slot until the match ends, including tied rounds.
+    const pool = CHARS.map((_, id) => id).filter((id) => id !== selected);
+    roster = [selected];
+    while (roster.length < playerCount) {
+      const index = Math.floor(random() * pool.length);
+      roster.push(pool.splice(index, 1)[0]);
+    }
     scores = Array<number>(playerCount).fill(0);
     round = 0;
     matchStats = Array.from({ length: playerCount }, () => ({
@@ -381,7 +470,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     feed = [];
     tutorialStep = round === 1 ? 0 : 9;
     for (let i = 0; i < initialCount; i++) {
-      const ci = i === 0 ? selected : (selected + i) % 4,
+      const ci = roster[i],
         sp = map.spawns[i];
       players.push({
         id: i,
@@ -476,6 +565,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
         lastBounce: null,
         returnPoint: null,
         thunderMark: false,
+        frost: false,
       });
     }
     zone = {
@@ -598,6 +688,16 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
   ) {
     const p = players[target];
     if (!p || !p.alive || state !== 'playing') return false;
+    // Consume the seal immediately so a second blow in this frame can land.
+    // A shrinking zone has no attacker and always bypasses the shield.
+    if (source !== null && p.char === 4 && p.buff > 0) {
+      p.buff = 0;
+      p.events.deflect = roundT;
+      burst(p.x, p.y, CHARS[p.char].color, 18, 5);
+      floaters.push({ x: p.x, y: p.y - 1.6, text: '护身', color: '#abffdf', t: 0.8 });
+      if (target === 0 || source === 0) sound('parry');
+      return false;
+    }
     if (source !== null && (kind === '持械近战' || kind === '空手近战') && canParry(p, source)) {
       const a = players[source];
       if (a.action?.type === 'melee') a.action.hits.add(target);
@@ -612,7 +712,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       damage: amount,
       kind,
       angle,
-      knock,
+      knock: p.char === 4 ? knock * 0.6 : knock,
       disarm,
     });
     return true;
@@ -693,7 +793,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     w.dx = Math.cos(angle);
     w.dy = Math.sin(angle);
     w.speed = q.speed * (p.char === 2 ? 1.15 : 1);
-    w.maxDistance = q.range * (p.char === 1 ? 0.9 : 1);
+    w.maxDistance = q.range * (p.char === 1 ? 0.9 : p.char === 6 ? 1.125 : 1);
     w.distance = 0;
     w.age = 0;
     w.full = q.full;
@@ -728,6 +828,8 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     w.spin = 0;
     w.eyeReturn = p.char === 2 && enh;
     w.thunderMark = p.char === 3 && enh;
+    w.frost = p.char === 6 && enh;
+    if (w.frost) p.buff = 0;
     w.lastBounce = null;
     w.returnPoint = null;
     w.path = [];
@@ -755,7 +857,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     w.striker = w.owner;
     w.state = 'return';
     players[w.owner].events.recall = roundT;
-    w.speed = C.returnSpeed;
+    w.speed = C.returnSpeed * (players[w.owner].char === 5 ? 1.2 : 1);
     w.hitBack = new Set();
     w.returnPoint = manual && w.eyeReturn && w.lastBounce ? { ...w.lastBounce } : null;
     const target = w.returnPoint || players[w.owner];
@@ -772,7 +874,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     if (!canAct(p) || p.meleeCd > 0 || p.pickLock > 0) return;
     const armed = isArmed(p),
       a = p.angle,
-      enh = p.empowered;
+      enh = p.empowered && p.char !== 6;
     ownW(p).state = armed ? 'melee' : ownW(p).state;
     let side = 0;
     if (p.char === 0 && enh) {
@@ -812,7 +914,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       nearAward: false,
     };
     p.angle = Math.atan2(dy, dx);
-    p.dodgeCd = 2.5;
+    p.dodgeCd = p.char === 7 ? 2 : 2.5;
     cancelCharge(p);
     sound('dodge');
   }
@@ -822,36 +924,28 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     return { x: p.x + dx * scale, y: p.y + dy * scale, r: 3 };
   }
   function trySkill(p: Player, target: Point | null = null) {
-    if (!canAct(p) || p.skillCd > 0) return;
+    if (!canAct(p) || p.skillCd > 0 || (p.char === 5 && p.stun > 0)) return;
     p.events.skill = roundT;
-    p.skillCd = CHARS[p.char].cd;
-    p.empowered = true;
-    if (p.char === 0) {
-      p.buff = 4;
+    const hero = CHARS[p.char];
+    p.skillCd = hero.cd;
+    p.empowered = p.char < 4 || p.char === 6;
+    p.buff = p.char === 0 || p.char === 3 || p.char === 6 ? 4 : 3;
+    if (p.char === 0 || p.char === 5) {
+      const offset = p.char === 5 ? 0.85 : 1.2;
       p.clones = [-1, 1].map((s) => ({
-        x: p.x - Math.sin(p.angle) * s * 1.2,
-        y: p.y + Math.cos(p.angle) * s * 1.2,
+        ...safePoint(p.x - Math.sin(p.angle) * s * offset, p.y + Math.cos(p.angle) * s * offset),
         angle: p.angle,
-        life: 4,
+        life: p.buff,
       }));
-      for (const c of p.clones) {
-        const q = safePoint(c.x, c.y);
-        c.x = q.x;
-        c.y = q.y;
+      if (p.char === 5) {
+        burst(p.x, p.y, hero.color, 12, 3);
+        moveBody(p, Math.cos(p.angle) * 3.6, Math.sin(p.angle) * 3.6);
       }
-    } else if (p.char === 1) p.buff = 3;
-    else if (p.char === 2) p.buff = 3;
-    else {
-      p.buff = 4;
+    } else if (p.char === 3) {
       thunders.push({ owner: p.id, ...thunderTarget(p, target), t: 0.8 });
     }
     sound('skill');
-    if (p.id === 0)
-      notify(
-        p.char === 3 ? '落雷预警 · 下一次近远攻击附带雷印' : `${CHARS[p.char].skill} · 选择近战或投掷`,
-        CHARS[p.char].color,
-        2.2,
-      );
+    if (p.id === 0) notify(hero.skill + ' · ' + hero.tip, hero.color, 2.2);
   }
   function tryPickup(p: Player) {
     if (!canAct(p) || p.pickLock > 0) return;
@@ -893,6 +987,13 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       if (p.id === 0) notify(`获得法宝 · ${item.a.name}`, '#d8c6f1', 2);
     }
   }
+  function immobilize(p: Player) {
+    if (p.stunImmune > 0) return false;
+    p.stun = 0.8;
+    p.stunImmune = 1.8;
+    if (p.action?.type === 'dodge') p.action = null;
+    return true;
+  }
   function tryArtifact(p: Player) {
     if (!canAct(p) || !p.artifact) return;
     const type = p.artifact;
@@ -905,11 +1006,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
         return;
       }
       const q = targets[0];
-      if (q.stunImmune <= 0) {
-        q.stun = 0.8;
-        q.stunImmune = 1.8;
-        if (q.action?.type === 'dodge') q.action = null;
-      }
+      immobilize(q);
       if (p.id === 0 || q.id === 0)
         notify(p.id === 0 ? '紫金葫芦 · 定身！' : '你被紫金葫芦定身', '#d4bdf0', 1.5);
     } else if (type === '芭蕉扇') {
@@ -927,7 +1024,10 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       sound('throw');
     } else {
       p.revealUntil = roundT + 3;
-      for (const other of players) if (other !== p) other.clones = [];
+      for (const other of players) if (other !== p) {
+        other.clones = [];
+        if (other.char === 5) other.buff = 0;
+      }
       phantoms = phantoms.filter((w) => w.owner === p.id);
       notify(p.id === 0 ? '照妖镜 · 破除幻影，预见敌方弹道 3 秒' : '照妖镜正在扫描', '#c8d9f0', 1.5);
     }
@@ -967,6 +1067,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       notify(`${CHARS[players[w.owner].char].weapon}已释放 · 原主优先拾取`, '#e9c88e', 2);
   }
   function dropWeapon(w: Weapon, x = w.x, y = w.y) {
+    w.frost = false;
     if (!['out', 'return', 'held', 'detained'].includes(w.state)) return;
     w.state = 'knocked';
     w.x = x;
@@ -1032,6 +1133,14 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
   // 全图索敌与射程分开。隔墙也能追踪目标，但必须绕墙、过桥才能接近。
   const center = { x: 0, y: 0 };
   function patrol(p: Player, dest: Point): Point {
+    if (p.char === 7 && dist(p, dest) < 15 && !crossesWater(p.x, p.y, dest.x, dest.y, C.actorR)) {
+      if (p.skillCd <= 0 && !clearLine(p.x, p.y, dest.x, dest.y)) trySkill(p);
+      if (p.buff > 0) {
+        p.aiRoute.length = 0;
+        p.aiMoveT = 0;
+        return dest;
+      }
+    }
     const reachable = (q: Point) => groundLine(p.x, p.y, q.x, q.y, C.actorR);
     if (reachable(dest)) {
       p.aiRoute.length = 0;
@@ -1192,6 +1301,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       if (p.windUntil > roundT) speed *= 1.5;
       if (p.charge) speed *= 0.8;
       if (p.char === 1 && p.buff > 0) speed *= 1.5;
+      if (p.char === 7 && p.buff > 0) speed *= 1.4;
       if (p.slowT > 0) speed *= 1 - p.slow;
       if (p.stun > 0) speed = 0;
       if (p.action?.type === 'melee') speed *= p.action.armed ? 0.7 : 0.9;
@@ -1225,7 +1335,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
                 ((Math.cos(da) * distance) / a.windup) * dt,
                 ((Math.sin(da) * distance) / a.windup) * dt,
               );
-          } else moveBody(p, mx * speed * dt, my * speed * dt);
+          } else moveBody(p, mx * speed * dt, my * speed * dt, true);
           if (!a.didAttack && a.t >= a.windup) {
             a.didAttack = true;
             meleeAttack(p, a);
@@ -1241,7 +1351,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
             if (a.armed && ownW(p).state === 'melee') ownW(p).state = 'held';
           }
         }
-      } else moveBody(p, mx * speed * dt, my * speed * dt);
+      } else moveBody(p, mx * speed * dt, my * speed * dt, true);
       p.vx = (p.x - p.px) / Math.max(dt, 0.001);
       p.vy = (p.y - p.py) / Math.max(dt, 0.001);
     }
@@ -1457,7 +1567,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       if (w.path.length) target = w.path[0];
     }
     const a = Math.atan2(target.y - w.y, target.x - w.x),
-      step = 20 * dt,
+      step = w.speed * dt,
       dx = Math.cos(a) * step,
       dy = Math.sin(a) * step;
     w.dx = Math.cos(a);
@@ -1475,6 +1585,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     }
     if (Math.hypot(w.x - p.x, w.y - p.y) <= 0.65 && clearLine(w.x, w.y, p.x, p.y)) {
       w.state = 'held';
+      w.frost = false;
       w.x = p.x;
       w.y = p.y;
       w.trail = [];
@@ -1529,6 +1640,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     w.reachedEnd = false;
     w.state = 'out';
     w.full = false;
+    w.frost = false;
     w.dx = Math.cos(angle);
     w.dy = Math.sin(angle);
     w.distance = 0;
@@ -1556,7 +1668,25 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
     }
     return true;
   }
+  function interceptWithFox(w: Weapon) {
+    if (w.state !== 'out') return false;
+    for (const p of players) {
+      if (p.char !== 5 || p.id === attacker(w)) continue;
+      for (const [index, c] of p.clones.entries()) {
+        const hit = segmentPoint(w.prevX, w.prevY, w.x, w.y, c.x, c.y);
+        if (hit.d > 0.95 || !clearLine(w.x, w.y, c.x, c.y)) continue;
+        p.clones.splice(index, 1);
+        if (!p.clones.length) p.buff = 0;
+        burst(c.x, c.y, CHARS[p.char].color, 14, 4);
+        floaters.push({ x: c.x, y: c.y - 1, text: '狐影', color: '#ffb5da', t: 0.8 });
+        startReturn(w);
+        return true;
+      }
+    }
+    return false;
+  }
   function hitPlayers(w: Weapon) {
+    if (interceptWithFox(w)) return;
     for (const p of players) {
       if (!p.alive || p.id === attacker(w)) continue;
       const hitSet = w.state === 'out' ? w.hitOut : w.hitBack,
@@ -1571,7 +1701,7 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
       hitSet.add(p.id);
       w.lastHits[p.id] = roundT;
       const amount = w.state === 'out' && w.full && w.bounces === 0 ? 3 : 1;
-      damage(
+      const landed = damage(
         attacker(w),
         p.id,
         w.rally ? 2 : amount,
@@ -1579,7 +1709,14 @@ export function createGame({ sound: play, load, save, random = Math.random }: Ga
         Math.atan2(w.dy, w.dx),
         0.35,
       );
-      if (attacker(w) === 0 && tutorialStep < 3) tutorialStep = 3;
+      if (landed && w.frost) {
+        w.frost = false;
+        if (immobilize(p)) {
+          burst(p.x, p.y, '#87f6ff', 20, 4);
+          floaters.push({ x: p.x, y: p.y - 2.5, text: '冰封', color: '#b2fbff', t: 0.8 });
+        }
+      }
+      if (landed && attacker(w) === 0 && tutorialStep < 3) tutorialStep = 3;
       if (w.rally) {
         startReturn(w);
         return;

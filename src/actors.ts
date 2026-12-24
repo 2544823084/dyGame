@@ -19,7 +19,7 @@ const active = new WeakMap<Player, Actor>();
 const previews: Actor[] = [];
 export function samplePlayer(g: Game, p: Player) {
   let actor = active.get(p);
-  if (!actor) active.set(p, (actor = new Actor(models[p.char], p.char)));
+  if (!actor) active.set(p, (actor = new Actor(models[g.CHARS[p.char].rig], p.char)));
   return actor.play(combatCue(g, p), g.globalT);
 }
 export function rigStats(g: Game) {
@@ -58,7 +58,7 @@ export function previewPose(g: Game, start: number | null) {
       phase -= length;
     }
   }
-  const actor = (previews[g.selected] ??= new Actor(models[g.selected], g.selected));
+  const actor = (previews[g.selected] ??= new Actor(models[g.CHARS[g.selected].rig], g.selected));
   actor.play({ name, time }, g.globalT);
   return { actor, name, time };
 }

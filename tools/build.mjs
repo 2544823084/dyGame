@@ -26,11 +26,11 @@ const options = {
   outfile: 'dist/web/game.js',
   plugins: [staticShaders],
 };
-// Only the three rendered pages and local sound effects ship with the game.
+// Only the rendered pages and local sound effects ship with the game.
 const assets = (await readdir('assets/sfx'))
   .filter((name) => name.endsWith('.mp3'))
   .map((name) => 'assets/sfx/' + name);
-assets.push('assets/heroes.png', 'assets/lagoon.jpg', 'assets/beach.jpg');
+assets.push('assets/heroes.png', 'assets/legends.png', 'assets/lagoon.jpg', 'assets/beach.jpg');
 
 async function copyAssets(dest) {
   await mkdir(dest + '/assets/sfx', { recursive: true });

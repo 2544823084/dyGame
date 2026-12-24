@@ -26,6 +26,8 @@ try {
     await page.setContent(html);
     await page.waitForFunction(() => !!window.__fengshen);
     assert.equal(await page.evaluate(() => window.__fengshen.renderer), mode);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => window.__fengshen.snapshot().selected), 7);
     await page.keyboard.press('Enter');
     const state = await page.evaluate(() => {
       const g = window.__fengshen;

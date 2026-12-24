@@ -2,7 +2,7 @@ import type { Actor } from './pose.js';
 import type { Scene } from './render.js';
 import { joints, type Joint } from './rig-format.js';
 
-// The full poses and movable parts share one prelit Cycles atlas (art/heroes.py).
+// Each group of four has a prelit Cycles atlas (art/heroes.py).
 // Each small part is cropped out of a 256 px square at 4/3 px per rig unit.
 const parts = {
   cape: [0, 0, 256, 128],
@@ -14,17 +14,22 @@ const parts = {
 type Part = keyof typeof parts;
 
 export function initMascots(r: Scene) {
-  const atlas = r.textures.get('dolls');
+  registerPage(r, 'dolls', 0);
+  registerPage(r, 'legends', 4);
+}
+
+function registerPage(r: Scene, page: string, first: number) {
+  const atlas = r.textures.get(page);
   if (atlas?.w !== 2048 || atlas.h !== 1024) throw Error('神将公仔图集尺寸不匹配');
-  for (let id = 0; id < 4; id++) {
-    const x = id * 256;
-    r.region('mascot' + id, 'dolls', id * 384, 0, 384, 384);
-    r.region('cheer' + id, 'dolls', x, 384, 256, 256);
-    r.region('face' + id, 'dolls', x + 1024, 384, 256, 256);
-    r.region('attack' + id, 'dolls', x + 1024, 640, 256, 256);
+  for (let slot = 0; slot < 4; slot++) {
+    const id = first + slot, x = slot * 256;
+    r.region('mascot' + id, page, slot * 384, 0, 384, 384);
+    r.region('cheer' + id, page, x, 384, 256, 256);
+    r.region('face' + id, page, x + 1024, 384, 256, 256);
+    r.region('attack' + id, page, x + 1024, 640, 256, 256);
     for (const key of Object.keys(parts) as Part[]) {
       const [dx, dy, w, h] = parts[key];
-      r.region('hero:' + key + id, 'dolls', x + dx, 640 + dy, w, h);
+      r.region('hero:' + key + id, page, x + dx, 640 + dy, w, h);
     }
   }
 }

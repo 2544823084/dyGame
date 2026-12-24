@@ -13,6 +13,7 @@ const bold = { weight: 'bold' } as const,
   centerTitle = { weight: '900' } as const;
 const smooth = (t: number) => 1 - Math.pow(1 - Math.max(0, Math.min(t, 1)), 3);
 const sea = '#166878', coral = '#bb3243';
+const pageSize = 4;
 
 type Sheet = 'settings' | 'guide' | 'detail' | '';
 type Action = () => void;
@@ -75,7 +76,9 @@ export class Interface {
       ...centerTitle, maxWidth: w - 10,
     });
   }
-  select(i: number) {
+  select(index: number) {
+    const count = this.g.CHARS.length;
+    const i = (index + count) % count;
     if (i !== this.g.selected) {
       this.previous = this.g.selected;
       this.g.selected = i;
@@ -122,6 +125,38 @@ export class Interface {
     }
   }
 
+  private rosterActions(mid: number, y: number, first: number) {
+    const { r, g } = this;
+    const c = g.CHARS[g.selected];
+    const hasMore = g.CHARS.length > pageSize;
+    const infoX = hasMore ? mid - 227 : mid;
+    const hot = this.add('detail', infoX, y, 420, 78, () => this.open('detail'));
+    panel(r, infoX, y, 420, 78, hot ? 'active' : 'dark');
+    r.text(c.weapon + '  ·  ' + c.skill, infoX - 46, y - 3, 26, hot ? ink : ivory, {
+      ...bold, maxWidth: 271,
+    });
+    r.text('图鉴  ›', infoX + 145, y - 3, 26, hot ? ink : gold, bold);
+    if (!hasMore) return;
+
+    // Show the other group here. Each portrait picks that hero directly.
+    const next = first + pageSize < g.CHARS.length ? first + pageSize : 0;
+    const count = Math.min(pageSize, g.CHARS.length - next);
+    const swap = this.add('switchGroup', mid + 360, y, 140, 78, () => this.select(next));
+    panel(r, mid + 220, y, 420, 78, swap ? 'active' : 'light');
+    const step = 272 / count;
+    for (let slot = 0; slot < count; slot++) {
+      const id = next + slot;
+      const x = mid + 18 + (slot + .5) * step;
+      const focus = this.add('hero' + id, x, y, step, 78, () => this.select(id));
+      const size = focus ? 82 : 73;
+      r.image('face' + id, x, y - (focus ? 8 : 3), size, size);
+    }
+    r.rect(mid + 289, y - 21, 3, 36, ink, .22);
+    r.text('换一组', mid + 336, y - 3, 24, ink, centerTitle);
+    badge(r, mid + 397, y - 3, 43, 'aqua', swap);
+    glyph(r, 'arrow', mid + 397, y - 3, 35);
+  }
+
   lobby(dt: number) {
     const { r, g } = this,
       t = g.globalT,
@@ -148,21 +183,32 @@ export class Interface {
       right -= gap;
     }
     this.icon('sound', g.muted ? 'mute' : 'sound', right, top, d, () => this.mute());
-    this.icon('guide', 'guide', right - gap, top, d, () => this.open('guide'));
-
-    const titleWidth = Math.min(574, span * .428);
+    // On small mini-host screens the system capsule takes the top right.
+    // Move the guide next to the trophy before it can hide behind the logo.
+    const desiredWidth = Math.min(574, span * .428);
+    const guideLeft = right - gap - d / 2 < mid + desiredWidth / 2 + 12;
+    const guideX = guideLeft ? r.left + 227 + gap - d / 2 : right - gap;
+    this.icon('guide', 'guide', guideX, top, d, () => this.open('guide'));
+    const titleWidth = guideLeft
+      ? Math.min(desiredWidth, 2 * Math.min(mid - guideX, right - mid) - d - 24)
+      : desiredWidth;
     const titleY = 129 + 3 * Math.sin(t * 1.5);
     r.image('lobby:logo', mid, titleY, titleWidth, titleWidth * 290 / 822, {
       rotation: -.052, filter: titleShimmer(r, t),
     });
-    const gapX = Math.min(350, (span - 92) / 4);
-    const scale = gapX / 350;
-    const stageY = 523;
+    const first = Math.floor(i / pageSize) * pageSize;
+    const shown = Math.min(pageSize, g.CHARS.length - first);
+    const gapX = Math.min(350, (span - 92) / pageSize);
+    const ty = Math.min(786, r.bottom - 69);
+    const stageY = ty - 263;
+    const scale = Math.min(gapX / 350, (stageY - 215) / 308);
+    const hitHeight = stageY + 94 - 220;
     this.fade = Math.min(1, this.fade + dt / .25);
-    for (let j = 0; j < 4; j++) {
-      const x = mid + (j - 1.5) * gapX;
+    for (let slot = 0; slot < shown; slot++) {
+      const j = first + slot;
+      const x = mid + (slot - (shown - 1) / 2) * gapX;
       const on = i === j;
-      const hot = this.add('hero' + j, x, 412, gapX - 6, 371, () => this.select(j));
+      const hot = this.add('hero' + j, x, 220 + hitHeight / 2, gapX - 6, hitHeight, () => this.select(j));
       const lift = on ? smooth(this.fade) : j === this.previous ? 1 - smooth(this.fade) : 0;
       const y = stageY - 7 * lift - (hot ? 4 : 0);
       const diameter = scale * (300 + 32 * lift + (hot ? 6 : 0));
@@ -197,13 +243,7 @@ export class Interface {
       }
     }
 
-    const ty = Math.min(786, r.bottom - 69);
-    const infoY = (ty + 541) / 2;
-    const infoHot = this.add('detail', mid, infoY, 510, 66, () => this.open('detail'));
-    panel(r, mid, infoY, 510, 62, infoHot ? 'active' : 'dark');
-    r.text(g.CHARS[i].weapon + '   ·   ' + g.CHARS[i].skill, mid - 55, infoY - 1, 26,
-      infoHot ? ink : ivory, { ...bold, maxWidth: 292 });
-    r.text('图鉴  ›', mid + 169, infoY - 1, 26, infoHot ? ink : gold, bold);
+    this.rosterActions(mid, ty - 114, first);
 
     const configX = mid - 250, startX = mid + 201;
     const modeHot = this.add('config', configX, ty, 374, 92, () => this.open('settings'));
@@ -380,13 +420,14 @@ export class Interface {
         });
       }
       r.text(c.name, cx, 613, 40, ink, centerTitle);
+      r.text((g.selected + 1) + ' / ' + g.CHARS.length, cx, 655, 23, sea, bold);
       for (const dir of [-1, 1]) {
         const px = cx + dir * 132;
-        const hot = this.add(dir < 0 ? 'prevHero' : 'nextHero', px, 613, 69, 74, () =>
-          this.select((g.selected + dir + 4) % 4),
+        const hot = this.add(dir < 0 ? 'prevHero' : 'nextHero', px, 613, 84, 84, () =>
+          this.select(g.selected + dir),
         );
-        badge(r, px, 613, 48, 'nav', hot, 0.88);
-        glyph(r, 'arrow', px, 613, 38, { flipX: dir < 0 });
+        badge(r, px, 613, 61, 'nav', hot, 0.94);
+        glyph(r, 'arrow', px, 613, 46, { flipX: dir < 0 });
       }
       const playing = this.demoStart !== null;
       this.button(
@@ -491,7 +532,7 @@ export class Interface {
         const px = (i * 271) % r.w + 36 * Math.sin(g.globalT + i);
         const py = (i * 399 + 123 * g.globalT) % 945 - 24;
         r.image('$white', px, py, 11, 16, {
-          tint: parseInt(accents[i % 4].slice(1), 16), rotation: i + g.globalT * 3,
+          tint: parseInt(accents[i % accents.length].slice(1), 16), rotation: i + g.globalT * 3,
         });
       }
       panel(r, x, 450, 850, 780, 'modal');

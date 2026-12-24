@@ -11,9 +11,11 @@ import { arenaProjection } from '../src/projection.js';
 // which the real-time renderer intentionally skips without throwing.
 async function artScene() {
   const atlas = await loadImage('assets/heroes.png');
+  const legends = await loadImage('assets/legends.png');
   const board = await loadImage('assets/lagoon.jpg');
   const textures = new Map([
     ['dolls', { w: atlas.width, h: atlas.height, source: atlas }],
+    ['legends', { w: legends.width, h: legends.height, source: legends }],
     ['lagoon', board],
   ]);
   const images = [];
@@ -44,12 +46,12 @@ async function artScene() {
   };
 }
 
-test('四位神将都有独立的头像和立绘，游戏内不依赖旧的角色图集', async () => {
+test('八位神将都有独立的头像和立绘，游戏内不依赖旧的角色图集', async () => {
   const scene = await artScene();
   initMascots(scene);
   for (const prefix of ['face', 'mascot', 'cheer', 'attack']) {
     const portraits = new Set();
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       const canvas = scene.textures.get(prefix + i);
       const { width, height } = canvas;
       const ctx = canvas.getContext('2d');
@@ -57,8 +59,39 @@ test('四位神将都有独立的头像和立绘，游戏内不依赖旧的角�
       assert.equal(ctx.getImageData(width / 2, height / 2, 1, 1).data[3], 255);
       portraits.add(canvas.toDataURL());
     }
-    assert.equal(portraits.size, 4);
+    assert.equal(portraits.size, 8);
   }
+});
+
+test('四位新神将的手持、神技和飞行贴图齐全，武器各不相同', async () => {
+  const scene = await artScene();
+  initMascots(scene);
+  const effects = ['bagua', 'foxfire', 'snow', 'dust'];
+  const unique = new Set();
+  for (const [index, effect] of effects.entries()) {
+    const id = index + 4;
+    const g = createGame({ random: () => 0 });
+    g.start(2, 'standard', id);
+    g.players[1].aiThink = 10;
+    g.step(3.2);
+    const p = g.players[0];
+    g.trySkill(p);
+    g.keys.d = true;
+    g.step(0.1);
+    scene.images.length = 0;
+    drawArena(scene, g);
+    const key = 'arena:weapon' + id;
+    assert.equal(scene.images.filter(i => i.key === key).length, 1);
+    assert.ok(scene.images.some(i => i.key === 'arena:' + effect), effect);
+    unique.add(scene.textures.get(key).toDataURL());
+    g.launch(p, 0, 1.5);
+    g.step(0.1);
+    scene.images.length = 0;
+    drawArena(scene, g);
+    assert.ok(scene.images.some(i => i.key === key));
+    if (id === 6) assert.ok(scene.images.some(i => i.key === 'arena:snow'));
+  }
+  assert.equal(unique.size, 4);
 });
 
 test('六人同屏时地形对齐投影，桥头相遇的神将不会被血条遮住', async () => {

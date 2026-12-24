@@ -63,7 +63,7 @@ test('拒绝无效尺寸、重复角色、缺失关节、越界或重复的贴�
   assert.throws(() => actor.play({ name: 'idle', time: 0 }, Infinity), /时钟/);
 });
 
-test('4 名角色 × 10 种动作全程保持骨长和单位方向，循环衔接或停止在末帧', () => {
+test('4 套基础骨架 × 10 种动作全程保持骨长和单位方向，循环衔接或停止在末帧', () => {
   assert.deepEqual(
     models.map((m) => m.id),
     ['wukong', 'nezha', 'erlang', 'leizhenzi'],
@@ -186,12 +186,14 @@ test('打断从已显示姿势过渡，重复采样不推进，倒退时钟消�
   assert.deepEqual(pose(actor), pose(sample(0, 'run', 0.19)));
 });
 
-test('移动速度决定待机和奔跑，同名角色、图鉴与新回合的动作互不影响', () => {
+test('移动速度决定待机和奔跑，共用骨架的角色、图鉴与新回合的动作互不影响', () => {
   const g = createGame();
-  g.start(6);
+  g.start(6, 'standard', 2);
   const first = g.players[0],
-    second = g.players[4];
-  assert.equal(first.char, second.char);
+    second = g.players[2];
+  second.char = 4;
+  assert.notEqual(first.char, second.char);
+  assert.equal(g.CHARS[first.char].rig, g.CHARS[second.char].rig);
   first.vx = 0.8;
   assert.equal(combatCue(g, first).name, 'idle');
   first.vy = -0.1;
@@ -205,8 +207,8 @@ test('移动速度决定待机和奔跑，同名角色、图鉴与新回合的�
   assert.notEqual(previewPose(g, 0).actor, a);
   const stats = rigStats(g);
   assert.equal(stats.regions, 44);
-  assert.equal(stats.players[4].name, 'idle');
-  close(stats.players[4].time, g.globalT + 0.176 * 4);
+  assert.equal(stats.players[2].name, 'idle');
+  close(stats.players[2].time, g.globalT + 0.176 * 2);
   g.beginRound();
   assert.notEqual(samplePlayer(g, g.players[0]), a);
 });

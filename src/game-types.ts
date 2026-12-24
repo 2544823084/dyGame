@@ -182,6 +182,7 @@ export interface Weapon extends Projectile {
   lastBounce: Point | null;
   returnPoint: Point | null;
   thunderMark: boolean;
+  frost: boolean;
   striker: number;
   rally: number;
   reachedEnd: boolean;

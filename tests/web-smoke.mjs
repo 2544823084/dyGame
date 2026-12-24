@@ -118,6 +118,20 @@ async function run(touch) {
     await step(0.2);
     assert.equal(await page.evaluate(() => window.__fengshen.rig().preview.name), 'idle');
     await click('done');
+    await click('switchGroup');
+    await step(0.3);
+    assert.equal((await snapshot()).selected, 4);
+    await click('hero7');
+    await click('detail');
+    await step(0.2);
+    assert.equal((await snapshot()).selected, 7);
+    await click('nextHero');
+    assert.equal((await snapshot()).selected, 0);
+    await click('prevHero');
+    assert.equal((await snapshot()).selected, 7);
+    await click('done');
+    await step(0.3);
+    // A small portrait in the opposite group is a direct shortcut.
     await click('hero1');
     assert.equal((await snapshot()).selected, 1);
     if (!touch) {
@@ -198,7 +212,7 @@ async function run(touch) {
       await page.mouse.move(480, 242);
       const cast = await page.evaluate(() => {
         const game = window.__fengshen;
-        // 六人局的 0、4 号使用同一神将。开场全景会同时采样两人的待机姿态。
+        // 六位不同神将的动作时钟各自独立。
         game.start(6, 'standard', 3);
         const actors = game.rig().players;
         const heroes = game.snapshot().players;
@@ -211,18 +225,19 @@ async function run(touch) {
         game.step(0.65);
         return {
           passes: game.shaders().bolt - before,
-          sameHero: heroes[0].char === heroes[4].char,
+          roster: heroes.map((p) => p.char),
           idle: [actors[0], actors[4]],
           animated: active.filter((p, i) => p.name !== actors[i].name || p.time !== actors[i].time).length,
         };
       });
-      assert.ok(cast.sameHero);
+      assert.equal(cast.roster[0], 3);
+      assert.equal(new Set(cast.roster).size, 6);
       assert.equal(cast.animated, 6, '全图开战后应继续绘制六名神将');
       assert.deepEqual(
         cast.idle.map((p) => p.name),
         ['idle', 'idle'],
       );
-      assert.notEqual(cast.idle[0].time, cast.idle[1].time, '同一神将的两个角色应保留独立动作时钟');
+      assert.notEqual(cast.idle[0].time, cast.idle[1].time, '场上角色应保留独立动作时钟');
       assert.ok(cast.passes > 0, '雷震子神技应执行落雷滤镜');
     }
     const glError = await page.evaluate(() => {

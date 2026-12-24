@@ -214,7 +214,18 @@ async function run(target) {
       host.events.TouchStart({ changedTouches: [skill] });
       host.events.TouchEnd({ changedTouches: [skill] });
       game.step(0.65);
+      const boltPasses = game.shaders().bolt - beforeBolt;
+      const cooldowns = [4, 5, 6, 7].map((id) => {
+        game.start(6, 'standard', id);
+        game.step(3.3);
+        const trigger = point(5, game.controls().skill);
+        host.events.TouchStart({ changedTouches: [trigger] });
+        host.events.TouchEnd({ changedTouches: [trigger] });
+        game.step(0.1);
+        return game.snapshot().players[0].cooldowns.skill;
+      });
       return {
+        cooldowns,
         dy: y - moved.y,
         charge: moved.charge,
         chargePose,
@@ -224,11 +235,12 @@ async function run(target) {
         back,
         chargePasses,
         recallPasses,
-        boltPasses: game.shaders().bolt - beforeBolt,
+        boltPasses,
         pauseRight: (pause.x + pause.w / 2) * scale + offsetX,
       };
     });
     assert.ok(gesture.dy > 1 && gesture.charge >= 0.4);
+    assert.ok(gesture.cooldowns.every(cd => cd > 0), '四位新神将均可触屏施法');
     assert.ok(gesture.pauseRight < 744, '暂停键应避开右上角胶囊');
     const actions = [gesture.chargePose, gesture.throwPose, gesture.recallPose];
     assert.deepEqual(
@@ -266,7 +278,7 @@ async function run(target) {
     assert.equal(result.state, 'paused');
     assert.equal(result.width, 1050);
     assert.ok(result.draws > 0);
-    assert.equal(result.images, 3, '应成功加载角色图集、选将场景和全图战场');
+    assert.equal(result.images, 4, '应成功加载两张角色图集、选将场景和全图战场');
     assert.deepEqual(result.errors, []);
     for (const src of result.audio) await access(resolve(base, src));
     assert.deepEqual(failures, []);

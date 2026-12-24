@@ -154,6 +154,9 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
         if (near(p, L.dodge)) return g.tryDodge(h);
         if (near(p, L.melee)) return g.tryMelee(h);
         if (near(p, L.skill)) {
+          // Keep release timing for the original four. The new skills fire
+          // on touch-down, just like their keyboard shortcut.
+          if (h.char >= 4) return g.trySkill(h);
           g.skillPointer = { id, target: null };
           return;
         }
@@ -186,7 +189,8 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
       }
       // Keep the actual aim point. Preview and release clamp range from the
       // fighter's current position, which can change during a drag.
-      if (g.skillPointer?.id === id) g.skillPointer.target = arenaProjection(r, g).world(p);
+      if (h.char === 3 && g.skillPointer?.id === id)
+        g.skillPointer.target = arenaProjection(r, g).world(p);
     }
   }
   function key(type: KeyPhase, k: string, repeat: boolean) {
@@ -197,6 +201,15 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
       return;
     }
     if (repeat) return;
+    if (
+      g.state === 'menu' &&
+      (!ui.sheet || ui.sheet === 'detail') &&
+      (k === 'arrowleft' || k === 'arrowright')
+    ) {
+      ui.select(g.selected + (k === 'arrowleft' ? -1 : 1));
+      g.sound('click');
+      return;
+    }
     if (ui.sheet) {
       if (k === 'escape' || k === 'enter') ui.open('');
       return;
@@ -208,11 +221,6 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
     }
     if (k === 'm') {
       ui.mute();
-      g.sound('click');
-      return;
-    }
-    if (g.state === 'menu' && (k === 'arrowleft' || k === 'arrowright')) {
-      ui.select((g.selected + (k === 'arrowleft' ? 3 : 1)) % 4);
       g.sound('click');
       return;
     }

@@ -37,7 +37,7 @@ test('配置存入宿主，坏值回退，存储不可用时仍可开战', () =>
   next.newMatch();
   assert.equal(next.players.length, 6);
   assert.equal(next.players[0].char, 3);
-  assert.equal(next.players[5].char, 0);
+  assert.equal(new Set(next.players.map((p) => p.char)).size, 6);
   assert.ok(next.players.every((p) => p.maxHp === 3));
   assert.ok(next.leftHand && next.muted && next.reducedShake);
   next.sound('click');
@@ -248,7 +248,8 @@ test('神兵互撞、拾回、扣押及五秒释放，在六人局按角色显�
   assert.equal(other.state, 'detained');
   g.step(5.1);
   assert.equal(p.detain, null);
-  assert.ok(g.feed.some((f) => f.s.includes('黄金棍已释放')));
+  const released = g.CHARS[g.players[5].char].weapon;
+  assert.ok(g.feed.some((f) => f.s.includes(released + '已释放')));
   g.step(0.5);
   assert.equal(other.state, 'dropped');
   assert.ok(other.protect > 0);
@@ -288,7 +289,130 @@ test('真失兵后 2.5 秒内空手命中两次击落对手神兵，超时重新
   }
 });
 
-test('四将神技各自生效，冷却期间不能重复发动', () => {
+test('八位神将均可保存和参战，六人局不重复，冷却中不能再次施法', () => {
+  const storage = new Map();
+  const options = { load: k => storage.get(k), save: (k, v) => storage.set(k, v) };
+  const menu = createGame(options);
+  assert.deepEqual(menu.CHARS.map(c => c.name),
+    ['孙悟空', '哪吒', '二郎神', '雷震子', '姜子牙', '苏妲己', '敖丙', '土行孙']);
+  assert.equal(new Set(menu.CHARS.map(c => c.weapon)).size, 8);
+  for (let i = 0; i < 8; i++) {
+    menu.selected = i;
+    const g = createGame(options);
+    g.playerCount = 6;
+    g.newMatch();
+    assert.equal(g.players[0].char, i);
+    assert.equal(new Set(g.players.map(p => p.char)).size, 6);
+    g.step(3.2);
+    const p = g.players[0];
+    g.trySkill(p);
+    assert.equal(p.skillCd, g.CHARS[i].cd);
+    const cast = p.events.skill;
+    g.step(0.1);
+    g.trySkill(p);
+    assert.equal(p.events.skill, cast);
+    assert.equal(g.thunders.length, i === 3 ? 1 : 0);
+    const roster = g.players.map(p => p.char);
+    g.beginRound();
+    assert.deepEqual(g.players.map(p => p.char), roster);
+  }
+});
+
+test('姜子牙护盾挡下一次攻击和附带冰封，不挡圈外扣血，受击少退四成', () => {
+  const g = practice(3, 4);
+  const [p, , dragon] = g.players;
+  Object.assign(dragon, { char: 6, x: 0, y: 6 });
+  g.trySkill(p);
+  g.damage(null, p.id, 1, '决战区外');
+  g.update(dt);
+  assert.equal(p.hp, 4);
+  assert.ok(p.buff > 0);
+  g.trySkill(dragon);
+  g.launch(dragon, Math.PI / 2, 1.5);
+  g.step(0.25);
+  assert.equal(p.hp, 4);
+  assert.equal(p.stun, 0);
+  assert.equal(p.buff, 0);
+  assert.equal(dragon.stats.hits, 0);
+  g.damage(dragon.id, p.id, 1, '空手近战', 0, 2);
+  g.update(dt);
+  assert.equal(p.hp, 3);
+  close(p.x, 1.2);
+});
+
+test('苏妲己跃进留影，狐影挡住去程神兵，照妖镜可破影，灵狐扇加速回程', () => {
+  const g = practice(2, 5);
+  const [p, q] = g.players;
+  Object.assign(p, { x: 0, y: 0, angle: 0 });
+  Object.assign(q, { x: -5, y: 0.85 });
+  g.trySkill(p);
+  close(p.x, 3.6);
+  assert.equal(p.clones.length, 2);
+  g.launch(q, 0, 1.5);
+  g.step(0.27);
+  assert.equal(p.clones.length, 1);
+  assert.equal(g.ownW(q).state, 'return');
+  assert.equal(p.hp, 5);
+  q.artifact = '照妖镜';
+  g.tryArtifact(q);
+  assert.equal(p.clones.length, 0);
+  assert.equal(p.buff, 0);
+  const fan = g.ownW(p);
+  g.launch(p, Math.PI / 2, 1.5);
+  g.step(0.2);
+  g.startReturn(fan, true);
+  const y = fan.y;
+  g.update(dt);
+  close(y - fan.y, g.C.returnSpeed * 1.2 * dt);
+});
+
+test('敖丙近战不消耗冰封，龙牙戟满蓄力飞行 27 米，只定身第一个命中者', () => {
+  const g = practice(3, 6);
+  const [p, q, next] = g.players;
+  Object.assign(q, { x: 0, y: 6 });
+  Object.assign(next, { x: 0, y: 3 });
+  g.trySkill(p);
+  g.tryMelee(p);
+  g.step(0.32);
+  assert.ok(p.empowered);
+  g.launch(p, -Math.PI / 2, 1.5);
+  const w = g.ownW(p);
+  close(w.maxDistance, 27);
+  assert.ok(w.frost && !p.empowered);
+  g.step(0.42);
+  assert.ok(q.stun > 0 && q.stunImmune > 0);
+  assert.equal(next.hp, 2);
+  assert.equal(next.stun, 0);
+  assert.equal(w.frost, false);
+  g.step(0.65);
+  assert.equal(q.stun, 0);
+});
+
+test('土行孙地行加速可穿墙，不能穿海或停在掩体内，闪避冷却缩短', () => {
+  for (const count of [2, 4, 6]) {
+    const g = practice(count, 7);
+    const p = g.players[0];
+    const wall = g.map.walls.find(w => w.gold === -1 && w.x > 0);
+    Object.assign(p, { x: wall.x - 1.5, y: 0 });
+    g.keys.d = true;
+    g.trySkill(p);
+    g.update(dt);
+    close(p.vx, 7);
+    g.step(0.3);
+    assert.ok(p.x > wall.x + wall.w && !g.blocked(p.x, p.y));
+    Object.assign(p, { x: g.map.height / 2 - 1, y: 6 });
+    g.step(0.6);
+    assert.ok(p.x < g.map.height / 2 && !g.blocked(p.x, p.y));
+    Object.assign(p, { x: wall.x - 1, y: 0 });
+    p.buff = dt;
+    g.step(0.3);
+    assert.ok(p.x < wall.x && !g.blocked(p.x, p.y));
+    g.tryDodge(p);
+    close(p.dodgeCd, 2);
+  }
+});
+
+test('首批四位神将的近战和投掷强化各自生效', () => {
   for (let char = 0; char < 4; ++char) {
     const g = practice(2, char);
     const [p, q] = g.players;
@@ -519,7 +643,7 @@ test('2–6 人标准及快速对局整场跑通，角色及武器坐标始终�
       const g = createGame({
         random: () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296,
       });
-      g.start(count, mode, count % 4);
+      g.start(count, mode, mode === 'quick' ? (count + 4) % g.CHARS.length : count);
       for (let second = 0; second < 800 && g.state !== 'matchover'; ++second) {
         g.step(1);
         for (const obj of [...g.players, ...g.weapons])

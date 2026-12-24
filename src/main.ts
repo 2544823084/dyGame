@@ -14,7 +14,7 @@ async function boot() {
   const r = new Scene(),
     g = createGame(platform),
     ui = new Interface(r, g);
-  // The same three baked texture pages load from disk or the offline HTML.
+  // Load the same baked pages from disk or the offline HTML.
   r.begin();
   r.rect(0, 0, r.w, r.h, '#16bcca');
   r.text('晴浪三岛', r.w / 2, 429, 46, '#fff7d0', { weight: 'bold', stroke: '#173455' });
@@ -23,6 +23,7 @@ async function boot() {
   try {
     await Promise.all([
       r.load('dolls', 'heroes.png'),
+      r.load('legends', 'legends.png'),
       r.load('lagoon', 'lagoon.jpg'),
       r.load('lobby:beach', 'beach.jpg'),
     ]);
