@@ -1,6 +1,8 @@
 import type { Game, Point } from './game.js';
 import type { Scene } from './render.js';
 import layout from './lagoon.json';
+import { SIGHT_RADIUS } from './vision.js';
+import { wrap } from './world.js';
 
 // An orthographic camera pitched 53.13° above the ground foreshortens depth
 // by sin(53.13°). Keep game distances and movement speed in world metres.
@@ -17,36 +19,57 @@ export function worldMovement(dx: number, dy: number): Point {
   return { x: dx * scale, y: y * scale };
 }
 
-const touchGutter = 245;
-const touchFooter = 270;
-const header = 130;
-
-// On tablets the map fits better above the controls than between them.
-// The camera stays fixed when buttons appear, disappear or change sides.
-export function controlsBelow(r: Scene, g: Game) {
-  if (!r.touch) return false;
-  const roomAbove = r.bottom - r.top - header - touchFooter;
-  const roomBetween = r.right - r.left - 2 * touchGutter;
-  return roomAbove * g.map.width > roomBetween * g.map.height * depth;
+// Fit the sight ellipse with extra space for the top bar and thumb controls.
+// Keep the control layout independent of camera distance and player count.
+function sightZoom(r: Scene) {
+  return Math.min(r.w / (2 * SIGHT_RADIUS + 13), r.h / (2 * SIGHT_RADIUS * depth + 7));
 }
 
-export function arenaProjection(r: Scene, g: Game) {
-  const below = controlsBelow(r, g);
-  const side = r.touch && !below ? touchGutter : 36;
-  const top = r.top + header;
-  const bottom = r.bottom - (below ? touchFooter : r.touch ? 98 : 110);
-  const z = Math.min(
-    (r.right - r.left - 2 * side) / g.map.width,
-    (bottom - top) / (g.map.height * depth),
-  );
+export function controlsBelow(r: Scene) {
+  if (!r.touch) return false;
+  const gutter = 245;
+  const room = Math.min(r.w / 2 - r.left, r.right - r.w / 2);
+  return room < SIGHT_RADIUS * sightZoom(r) + gutter;
+}
+
+// Render intermediate frames along the shortest wrapped path. Ignore teleports
+// and knockback snaps. Collision, vision and aiming always use the live state.
+export function betweenTicks(g: Game, p: Point, prevX: number, prevY: number): Point {
+  const lag = g.clock.lag;
+  if (!lag || g.state !== 'playing') return p;
+  const dx = wrap(prevX - p.x, g.map.width), dy = wrap(prevY - p.y, g.map.height);
+  // A parried weapon can travel 44 m/s. Keep a smaller cutoff for
+  // actors so that strong knockback still snaps to the contact frame.
+  const limit = 'speed' in p ? .75 : .65;
+  return dx * dx + dy * dy < limit ** 2 ? { x: p.x + dx * lag, y: p.y + dy * lag } : p;
+}
+
+export function arenaProjection(
+  r: Scene, g: Game, focus: Point = g.players[g.observerId] ?? g.players[0],
+) {
+  // Snapshot the observer for this frame. Only the HUD uses safe-area insets.
+  const fx = focus?.x ?? 0, fy = focus?.y ?? 0;
+  const cx = r.w / 2, cy = r.h / 2;
+  const viewportWidth = r.viewportWidth ?? r.w, viewportHeight = r.viewportHeight ?? r.h;
+  const { width, height } = g.map;
+  const fit = sightZoom(r);
+  // On very wide or square screens keep opposite map seams a pixel outside
+  // each edge when possible, without clipping the sight ellipse.
+  const target = fit * (r.touch ? .60 : .82);
+  const singleMap = Math.max((viewportWidth + 2) / width, (viewportHeight + 2) / (height * depth));
+  const z = Math.min(fit, Math.max(target, singleMap));
   const zy = z * depth;
-  const shake = g.reducedShake ? 0 : g.shake * 0.35;
-  const ox = (r.left + r.right) / 2 + Math.sin(g.globalT * 112) * shake;
-  const oy = (top + bottom) / 2 + Math.cos(g.globalT * 136) * shake;
+  // The terrain tiles share one origin. Entities use whichever copy is
+  // closest to the observer, even when both axes cross a seam at once.
+  const ox = cx - fx * z, oy = cy - fy * zy;
   return {
-    z, zy, ox, oy, width: g.map.width * z, height: g.map.height * zy,
-    X: (x: number) => ox + x * z,
-    Y: (y: number) => oy + y * zy,
-    world: (p: Point) => ({ x: (p.x - ox) / z, y: (p.y - oy) / zy }),
+    // Keep the character size stable when the camera adjusts for map size.
+    spriteScale: fit * (r.touch ? .54 : .67) / 26,
+    z, zy, ox, oy, width: width * z, height: height * zy,
+    viewportWidth, viewportHeight,
+    X: (x: number) => cx + wrap(x - fx, width) * z,
+    Y: (y: number) => cy + wrap(y - fy, height) * zy,
+    // Keep the point on the same copy as the cursor for aiming past an edge.
+    world: (p: Point) => ({ x: fx + (p.x - cx) / z, y: fy + (p.y - cy) / zy }),
   };
 }

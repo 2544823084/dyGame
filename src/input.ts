@@ -1,5 +1,5 @@
 import { platform as host, type PointerData, type PointerPhase, type KeyPhase } from './platform.js';
-import type { Game, Point, Player } from './game.js';
+import { THUNDER_RANGE, type Game, type Point, type Player } from './game.js';
 import type { Scene } from './render.js';
 import type { Interface } from './interface.js';
 import { arenaProjection, controlsBelow, worldAngle } from './projection.js';
@@ -18,7 +18,7 @@ export function controls(r: Scene, g: Game) {
     y,
     r: radius,
   });
-  if (controlsBelow(r, g)) {
+  if (controlsBelow(r)) {
     // Keep contextual items between the movement and combat clusters.
     // Pickup and cancel are mutually exclusive during a throw.
     const middle = (l + edge - 260) / 2;
@@ -35,7 +35,7 @@ export function controls(r: Scene, g: Game) {
       cancel: pick,
     };
   }
-  // Use the two gutters so neither thumb covers a corner of the arena.
+  // Wider screens have room for controls on either side of the sight ellipse.
   const right = edge - 123;
   return {
     joy: spot(l + 123, y - 175, 107),
@@ -52,31 +52,78 @@ export function controls(r: Scene, g: Game) {
   };
 }
 const near = (p: Point, c: Control) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r + 8;
+const directionKeys = new Set(['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown']);
+const dragRadius = 15;
 function vector(p: Point, from: Point) {
   return { dx: p.x - from.x, dy: p.y - from.y };
 }
 
 export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
   const { r, g } = ui;
+  let skillFinger: Point;
+  // A recall is handled on press. Ignore the same finger if a mini-game
+  // host replays all touches on the next press after the weapon returns.
+  const recallTouches = new Set<number>();
+  // On ultrawide screens a cursor can be more than half a map away.
+  // Limit its ray before game logic selects the nearest copy of the mark.
+  function thunderCursor(p: Point, h: Player) {
+    const target = arenaProjection(r, g).world(p);
+    const { dx, dy } = vector(target, h);
+    const distance = Math.hypot(dx, dy);
+    if (distance <= THUNDER_RANGE) return target;
+    const scale = THUNDER_RANGE / distance;
+    return { x: h.x + dx * scale, y: h.y + dy * scale };
+  }
   function reset() {
     g.clearInputs();
+    recallTouches.clear();
     ui.hover = '';
     ui.pressed = null;
   }
   function joystick(p: Point, L: Layout) {
     const { dx, dy } = vector(p, L.joy),
       n = Math.hypot(dx, dy),
-      v = Math.max(n, L.joy.r * 0.76);
-    g.joy.dx = n < 15 ? 0 : dx / v;
-    g.joy.dy = n < 15 ? 0 : dy / v;
+      travel = L.joy.r * .76;
+    // Start from zero at the edge of the dead zone. Use one radial scale
+    // for both axes, so small diagonal inputs keep their heading.
+    const factor = n <= dragRadius ? 0 : Math.min(1, (n - dragRadius) / (travel - dragRadius)) / n;
+    g.joy.dx = dx * factor;
+    g.joy.dy = dy * factor;
+    g.humanMovement();
+  }
+  function arrowAim() {
+    const k = g.keys;
+    return !!k.arrowleft !== !!k.arrowright || !!k.arrowup !== !!k.arrowdown;
+  }
+  function touchAim(p: Point, h: Player, L: Layout) {
+    const start = g.chargePointer;
+    if (!start || !h.charge) return;
+    // The final touch event can be the first sample after a fast flick.
+    // Recompute cancel as well, so dragging back out works on release.
+    h.charge.cancel = near(p, L.cancel);
+    const { dx, dy } = vector(p, start);
+    if (!h.charge.cancel && Math.hypot(dx, dy) > dragRadius && !arrowAim())
+      h.charge.angle = worldAngle(dx, dy);
+  }
+  function look(p: Point, h: Player) {
+    if (!g.lookPointer || h.action || h.charge || arrowAim()) return;
+    const { dx, dy } = vector(p, g.lookPointer);
+    if (Math.hypot(dx, dy) > 16) {
+      h.angle = worldAngle(dx, dy);
+      h.manualAim = 1.2;
+    }
   }
   function aim(p: Point, h: Player) {
+    if (g.chargePointer && !g.chargePointer.mouse) return;
     const target = arenaProjection(r, g).world(p);
-    // Mouse charges track the map position even when the fighter moves.
-    // Touch charges instead keep their screen-space drag origin.
-    if (g.chargePointer?.mouse) Object.assign(g.chargePointer, target);
     const { dx, dy } = vector(target, h);
-    if (Math.hypot(dx, dy) < 0.1) return;
+    // A stationary cursor keeps the same heading while the camera follows.
+    // Touch charges instead keep their screen-space drag origin.
+    if (g.chargePointer?.mouse) {
+      g.chargePointer.x = dx;
+      g.chargePointer.y = dy;
+    }
+    if (arrowAim() || Math.hypot(dx, dy) < 0.1) return;
     if (h.charge) h.charge.angle = Math.atan2(dy, dx);
     else if (!h.action) {
       h.angle = Math.atan2(dy, dx);
@@ -87,8 +134,7 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
     const p: PointerData = r.logical(event),
       id = p.id;
     const b = ui.hit(p),
-      h = g.players[0],
-      L = controls(r, g);
+      h = g.players[0];
     if (p.mouse) {
       g.pointer.x = p.x;
       g.pointer.y = p.y;
@@ -96,12 +142,20 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
       if (!host.mini)
         host.canvas.style.cursor = b ? 'pointer' : g.state === 'playing' ? 'crosshair' : 'default';
     }
+    // Some hosts also report fingers that were already down in a multi-touch
+    // start event. Keep each gesture attached to its original control.
+    if (type === 'down' && !p.mouse && (
+      id === g.joy.id || id === g.chargePointer?.id || id === g.skillPointer?.id ||
+      id === g.lookPointer?.id || id === g.dropPointer?.id || id === ui.pressed?.pointer ||
+      recallTouches.has(id)
+    )) return;
     if (type === 'down' && b) {
-      ui.pressed = { id: b.id, pointer: id };
+      if (!ui.pressed) ui.pressed = { id: b.id, pointer: id };
       return;
     }
     const active = g.state === 'playing' && h?.alive;
     if (type === 'cancel' || type === 'up') {
+      recallTouches.delete(id);
       const cancel = type === 'cancel';
       if (ui.pressed?.pointer === id) {
         const match = b?.id === ui.pressed.id;
@@ -116,37 +170,55 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
       if (g.joy.id === id) {
         g.joy.id = null;
         g.joy.dx = g.joy.dy = 0;
+        if (active) g.humanMovement();
       }
       if (g.chargePointer?.id === id) {
         if (active) {
-          const k = g.keys;
-          const arrows = k.arrowleft || k.arrowright || k.arrowup || k.arrowdown;
-          if (p.mouse && h.charge && !cancel && !arrows) aim(p, h);
+          if (!cancel && h.charge) {
+            if (g.chargePointer.mouse) aim(p, h);
+            else touchAim(p, h, controls(r, g));
+          }
           g.primaryUp(h, cancel);
         }
         g.chargePointer = null;
       }
-      if (g.lookPointer?.id === id) g.lookPointer = null;
+      if (g.lookPointer?.id === id) {
+        if (active && !cancel) look(p, h);
+        g.lookPointer = null;
+      }
       if (g.dropPointer?.id === id) g.dropPointer = null;
       if (g.skillPointer?.id === id) {
-        if (active && !cancel) g.trySkill(h, g.skillPointer.target);
+        if (active && !cancel) {
+          skillFinger = p;
+          g.trySkill(h, g.skillPointer.target);
+        }
         g.skillPointer = null;
       }
       return;
     }
     if (!active) return;
-    if (type === 'down') {
-      if (p.button === 2) {
-        if (h.charge) g.cancelCharge(h);
-        else g.startReturn(g.ownW(h), true);
-        return;
+    // Pressing the second mouse button while holding the first produces a
+    // pointermove with the changed button in browsers.
+    if (p.mouse && p.button === 2) {
+      if (h.charge && (type === 'down' || g.chargePointer?.id === id)) {
+        g.cancelCharge(h);
+        g.chargePointer = null;
+      } else if (type === 'down') {
+        const weapon = g.ownW(h);
+        if (g.canRecall(weapon)) g.startReturn(weapon, true);
       }
+      return;
+    }
+    if (type === 'down') {
+      if (p.mouse && p.button !== 0) return;
+      const L = controls(r, g);
       if (h.detain !== null && near(p, L.drop)) {
-        g.dropPointer = { id, t: 0 };
+        if (!g.dropPointer) g.dropPointer = { id, t: 0 };
         return;
       }
       if (r.touch && !p.mouse) {
-        if (near(p, L.joy) && g.joy.id === null) {
+        if (near(p, L.joy)) {
+          if (g.joy.id !== null) return;
           g.joy.id = id;
           joystick(p, L);
           return;
@@ -157,47 +229,63 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
           // Keep release timing for the original four. The new skills fire
           // on touch-down, just like their keyboard shortcut.
           if (h.char >= 4) return g.trySkill(h);
-          g.skillPointer = { id, target: null };
+          if (g.skillPointer) return;
+          skillFinger = p;
+          g.skillPointer = {
+            id,
+            // Reproject the finger whenever the fighter moves under it.
+            // Tap jitter must still place Thunder at the fighter's feet.
+            get target() {
+              if (h.char !== 3 || Math.hypot(skillFinger.x - p.x, skillFinger.y - p.y) <= dragRadius)
+                return null;
+              return thunderCursor(skillFinger, h);
+            },
+          };
+          return;
+        }
+        if (h.charge && near(p, L.cancel)) {
+          g.primaryUp(h, true);
+          g.chargePointer = null;
           return;
         }
         if (!h.charge && g.getPickup(h) && near(p, L.pick)) return g.tryPickup(h);
         if (h.artifact && near(p, L.artifact)) return g.tryArtifact(h);
         if (!near(p, L.main)) {
-          g.lookPointer = { id, x: p.x, y: p.y };
+          if (!g.lookPointer) g.lookPointer = { id, x: p.x, y: p.y };
           return;
         }
       }
-      if (!g.chargePointer) {
+      if (!g.chargePointer && !h.charge) {
+        // Recalling takes neither aim nor a release gesture. Don't turn
+        // the fighter toward the cursor, or start a second charge on up.
+        const weapon = g.ownW(h);
+        if (weapon.state !== 'held') {
+          if (!p.mouse) recallTouches.add(id);
+          if (g.canRecall(weapon)) g.primaryDown(h);
+          return;
+        }
         g.chargePointer = { id, x: p.x, y: p.y, mouse: p.mouse };
         if (p.mouse) aim(p, h);
         g.primaryDown(h);
+        if (!h.charge) g.chargePointer = null;
       }
     } else if (type === 'move') {
-      if (g.joy.id === id) joystick(p, L);
+      if (g.joy.id === id) joystick(p, controls(r, g));
       if (p.mouse) aim(p, h);
-      if (g.chargePointer?.id === id && h.charge && !p.mouse) {
-        const { dx, dy } = vector(p, g.chargePointer);
-        if (Math.hypot(dx, dy) > 15) h.charge.angle = worldAngle(dx, dy);
-        h.charge.cancel = near(p, L.cancel);
-      }
-      if (g.lookPointer?.id === id && !h.action) {
-        const { dx, dy } = vector(p, g.lookPointer);
-        if (Math.hypot(dx, dy) > 16) {
-          h.angle = worldAngle(dx, dy);
-          h.manualAim = 1.2;
-        }
-      }
-      // Keep the actual aim point. Preview and release clamp range from the
-      // fighter's current position, which can change during a drag.
-      if (h.char === 3 && g.skillPointer?.id === id)
-        g.skillPointer.target = arenaProjection(r, g).world(p);
+      if (g.chargePointer?.id === id && !p.mouse) touchAim(p, h, controls(r, g));
+      if (g.lookPointer?.id === id) look(p, h);
+      if (g.skillPointer?.id === id) skillFinger = p;
     }
   }
   function key(type: KeyPhase, k: string, repeat: boolean) {
     const h = g.players[0];
     if (type === 'up') {
+      if (!g.keys[k]) return;
       g.keys[k] = false;
-      if (k === 'k' && h && g.state === 'playing') g.primaryUp(h);
+      if (g.state === 'playing' && h?.alive) {
+        if (directionKeys.has(k)) g.humanMovement();
+        if (k === 'k' && !g.chargePointer) g.primaryUp(h);
+      }
       return;
     }
     if (repeat) return;
@@ -235,11 +323,13 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
       if (k === 'tab') ui.spectator();
       return;
     }
+    if (k === 'k' && (g.chargePointer || g.keys.k)) return;
     g.keys[k] = true;
+    if (directionKeys.has(k)) g.humanMovement();
     if (k === 'k') g.primaryDown(h);
     if (k === ' ') g.tryDodge(h);
     if (k === 'j') g.tryMelee(h);
-    if (k === 'q') g.trySkill(h, h.char === 3 ? arenaProjection(r, g).world(g.pointer) : null);
+    if (k === 'q') g.trySkill(h, h.char === 3 ? thunderCursor(g.pointer, h) : null);
     if (k === 'e') g.tryPickup(h);
     if (k === 'r') g.tryArtifact(h);
   }

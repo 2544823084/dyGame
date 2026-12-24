@@ -1,4 +1,4 @@
-"""Build the arena at its four-player size in metres.
+"""Build the arena in base map units shared with battlefield.ts.
 blender -b --factory-startup -t 4 --python-exit-code 1 -P art/lagoon.py
 Pass -- preview to render a quick check into the current directory.
 """
@@ -26,8 +26,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 group = bpy.context.collection
 scene.render.engine = 'CYCLES'
-scene.cycles.samples = 5 if preview else 40
-scene.cycles.use_denoising = False
+scene.cycles.samples = 5 if preview else 12
+import _cycles
+scene.cycles.use_denoising = bool(getattr(_cycles, 'with_openimagedenoise', False))
 scene.cycles.max_bounces = 3
 scene.cycles.diffuse_bounces = 2
 scene.cycles.glossy_bounces = 1
@@ -37,10 +38,11 @@ scene.cycles.adaptive_threshold = .017
 scene.view_settings.view_transform = 'Standard'
 scene.view_settings.exposure = -.13
 scene.render.resolution_percentage = 50 if preview else 100
-scene.render.resolution_x = 2048
-scene.render.resolution_y = round(2048 * layout['cameraHeight'] / layout['cameraWidth'])
+# The follow camera displays only a small window of this board at once.
+scene.render.resolution_x = 2048 if preview else 4096
+scene.render.resolution_y = round(scene.render.resolution_x * layout['cameraHeight'] / layout['cameraWidth'])
 scene.render.image_settings.file_format = 'JPEG'
-scene.render.image_settings.quality = 96
+scene.render.image_settings.quality = 81
 scene.render.filepath = str(Path.cwd() / 'preview.jpg' if preview else ROOT / 'assets/lagoon.jpg')
 
 bpy.ops.object.camera_add()

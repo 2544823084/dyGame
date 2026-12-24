@@ -278,7 +278,7 @@ async function run(target) {
     assert.equal(result.state, 'paused');
     assert.equal(result.width, 1050);
     assert.ok(result.draws > 0);
-    assert.equal(result.images, 4, '应成功加载两张角色图集、选将场景和全图战场');
+    assert.equal(result.images, 0, '角色、武器、选将和地图均在本地绘制，不加载外部图片');
     assert.deepEqual(result.errors, []);
     for (const src of result.audio) await access(resolve(base, src));
     assert.deepEqual(failures, []);

@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from '../src/game.js';
+import { isIce } from '../src/battlefield.js';
 import { arenaProjection } from '../src/projection.js';
+import { wrap } from '../src/world.js';
+import { inSight, SIGHT_RADIUS } from '../src/vision.js';
 
 const dt = 1 / 60;
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
@@ -112,27 +115,29 @@ test('动画事件只在动作生效时记录回合时间，暂停冻结，换�
   assert.deepEqual(g.players[0].events, initial);
 });
 
-test('短按、最低蓄力、满蓄力与衰减的临界帧', () => {
+test('零帧短按即投，落地手动召回后能立刻再蓄，满蓄和衰减临界帧一致', () => {
   const sounds = [];
   const g = practice(2, 0, { sound: (s) => sounds.push(s) });
-  const p = g.players[0];
+  const p = g.players[0], w = g.ownW(p);
   g.primaryDown(p);
-  g.step(11 / 60);
   g.primaryUp(p);
-  assert.ok(g.isArmed(p));
-  g.primaryDown(p);
-  g.step(0.2);
-  g.primaryUp(p);
-  assert.equal(g.ownW(p).maxDistance, 8);
+  assert.equal(w.state, 'out');
+  assert.equal(w.maxDistance, 12);
+  assert.equal(w.speed, 20);
   g.step(2);
+  assert.equal(w.state, 'parked');
+  g.primaryDown(p);
+  g.step(.4);
   assert.ok(g.isArmed(p));
   g.primaryDown(p);
-  g.step(1.5);
+  g.step(46 * dt);
+  assert.ok(!g.chargeInfo(p.charge.t).full);
+  g.update(dt);
   assert.ok(g.chargeInfo(p.charge.t).full);
-  g.step(0.8);
-  assert.ok(g.chargeInfo(p.charge.t).full);
-  g.step(0.5);
-  close(g.chargeInfo(p.charge.t).range, 16);
+  g.step(64 * dt);
+  assert.deepEqual(g.chargeInfo(p.charge.t), { full: true, speed: 34, range: 28 });
+  g.step(36 * dt);
+  close(g.chargeInfo(p.charge.t).range, 18);
   assert.deepEqual(
     sounds.filter((s) => s === 'charge'),
     ['charge'],
@@ -145,11 +150,12 @@ test('瞄准预览与实际射程一致，含金面反弹、哪吒弧线与衰�
     [0, 10, -Math.PI / 2, 1.5, false],
     [1, 10, -Math.PI / 2, 1.8, true],
     [2, 10, -Math.PI / 2, 2.8, false],
-    [3, 0, 0, 1.5, true],
+    [3, -11, 0, 1.5, true],
   ]) {
     const g = practice(4, char);
     const p = g.players[0];
     p.y = y;
+    if (char === 3) p.x = 10;
     if (empower) g.trySkill(p);
     g.primaryDown(p);
     p.charge.angle = angle;
@@ -160,25 +166,30 @@ test('瞄准预览与实际射程一致，含金面反弹、哪吒弧线与衰�
     assert.equal(g.zones.length, 0);
     assert.deepEqual(path[0], { x: p.x, y: p.y });
     if (char === 1) assert.ok(path.length > 3);
-    if (char === 3) close(path[1].x, 7.65 - 0.2 - 0.015);
+    if (char === 3) {
+      const wall = g.map.structures.find(o => o.x > 0 && o.y < 0 && o.h > o.w);
+      close(path[1].x, wall.x - g.C.weaponR - 0.015);
+    }
     if (char === 0) close(path.at(-1).y, y - g.chargeInfo(t).range);
     g.primaryUp(p);
     const w = g.ownW(p);
     for (let i = 0; i < 150 && w.state === 'out'; ++i) g.update(dt);
-    assert.equal(w.state, 'return');
+    assert.equal(w.state, 'parked');
     close(w.x, path.at(-1).x);
     close(w.y, path.at(-1).y);
     if (char === 3) assert.ok(w.bounces > 0);
   }
 });
 
-test('非金面碰撞后正常返回，不重复检测离开的墙面', () => {
+test('非金面碰撞后先停驻，手动召回不重复检测离开的墙面', () => {
   const g = practice(4);
   const p = g.players[0];
-  const wall = g.map.walls.find((w) => w.gold === -1 && w.x > 0);
-  Object.assign(p, { x: wall.x + wall.w + 2, y: 0 });
-  g.launch(p, Math.PI, 1.5);
+  const wall = g.map.structures.find(o => o.x > 0 && o.y < 0 && o.h > o.w);
+  Object.assign(p, { x: wall.x + wall.w / 2, y: wall.y - 2 });
+  g.launch(p, Math.PI / 2, 1.5);
   g.step(0.15);
+  assert.equal(g.ownW(p).state, 'parked');
+  g.primaryDown(p);
   assert.equal(g.ownW(p).state, 'return');
   g.step(0.3);
   assert.ok(g.isArmed(p));
@@ -216,7 +227,7 @@ test('完美弹反改变伤害归属，弹反期间原主不能提前召回', ()
   const w = g.ownW(q);
   assert.equal(w.rally, 1);
   assert.equal(g.attacker(w), 0);
-  assert.ok(w.dy < 0 && w.speed > 18 && w.speed <= 27);
+  assert.ok(w.dy < 0 && w.speed > 34 && w.speed <= 44);
   assert.equal(g.hitPause, 0.075);
   assert.equal(p.stats.parries, 1);
   g.primaryDown(q);
@@ -351,7 +362,7 @@ test('苏妲己跃进留影，狐影挡住去程神兵，照妖镜可破影，�
   g.launch(q, 0, 1.5);
   g.step(0.27);
   assert.equal(p.clones.length, 1);
-  assert.equal(g.ownW(q).state, 'return');
+  assert.equal(g.ownW(q).state, 'parked');
   assert.equal(p.hp, 5);
   q.artifact = '照妖镜';
   g.tryArtifact(q);
@@ -366,7 +377,7 @@ test('苏妲己跃进留影，狐影挡住去程神兵，照妖镜可破影，�
   close(y - fan.y, g.C.returnSpeed * 1.2 * dt);
 });
 
-test('敖丙近战不消耗冰封，龙牙戟满蓄力飞行 27 米，只定身第一个命中者', () => {
+test('敖丙近战不消耗冰封，龙牙戟满蓄力飞行 31.5 米，只定身第一个命中者', () => {
   const g = practice(3, 6);
   const [p, q, next] = g.players;
   Object.assign(q, { x: 0, y: 6 });
@@ -377,7 +388,7 @@ test('敖丙近战不消耗冰封，龙牙戟满蓄力飞行 27 米，只定身�
   assert.ok(p.empowered);
   g.launch(p, -Math.PI / 2, 1.5);
   const w = g.ownW(p);
-  close(w.maxDistance, 27);
+  close(w.maxDistance, 31.5);
   assert.ok(w.frost && !p.empowered);
   g.step(0.42);
   assert.ok(q.stun > 0 && q.stunImmune > 0);
@@ -388,27 +399,29 @@ test('敖丙近战不消耗冰封，龙牙戟满蓄力飞行 27 米，只定身�
   assert.equal(q.stun, 0);
 });
 
-test('土行孙地行加速可穿墙，不能穿海或停在掩体内，闪避冷却缩短', () => {
+test('土行孙地行加速可瞬穿掩体，在冰上仍受限速，闪避冷却缩短', () => {
   for (const count of [2, 4, 6]) {
     const g = practice(count, 7);
     const p = g.players[0];
-    const wall = g.map.walls.find(w => w.gold === -1 && w.x > 0);
-    Object.assign(p, { x: wall.x - 1.5, y: 0 });
+    const wall = g.map.structures.find(o => o.x > 0 && o.y < 0 && o.h > o.w);
+    Object.assign(p, { x: wall.x - 1.5, y: wall.y + wall.h / 2 });
     g.keys.d = true;
     g.trySkill(p);
     g.update(dt);
-    close(p.vx, 7);
+    close(p.vx, 1.4 * g.C.moveSpeed);
     g.step(0.3);
     assert.ok(p.x > wall.x + wall.w && !g.blocked(p.x, p.y));
-    Object.assign(p, { x: g.map.height / 2 - 1, y: 6 });
-    g.step(0.6);
-    assert.ok(p.x < g.map.height / 2 && !g.blocked(p.x, p.y));
-    Object.assign(p, { x: wall.x - 1, y: 0 });
+    Object.assign(p, { x: g.map.bank - 1, y: 6 });
+    g.step(0.5);
+    assert.ok(isIce(g.map, p));
+    close(p.vx, 1.4 * g.C.moveSpeed * g.C.iceSpeed);
+    Object.assign(p, { x: wall.x - 1, y: wall.y + wall.h / 2 });
     p.buff = dt;
-    g.step(0.3);
-    assert.ok(p.x < wall.x && !g.blocked(p.x, p.y));
+    g.step(0.2);
+    close(p.x, wall.x - 1 + .2 * g.C.moveSpeed);
+    assert.ok(!g.blocked(p.x, p.y) && g.blocked(p.x, p.y, 0.2, true));
     g.tryDodge(p);
-    close(p.dodgeCd, 2);
+    close(p.dodgeCd, 1.15);
   }
 });
 
@@ -430,7 +443,7 @@ test('首批四位神将的近战和投掷强化各自生效', () => {
     } else if (char === 1) {
       g.keys.w = true;
       g.update(dt);
-      close(p.vy, -7.5);
+      close(p.vy, -1.5 * g.C.moveSpeed);
       g.launch(p, -Math.PI / 2, 1);
       assert.equal(g.ownW(p).route, 'curve');
     } else if (char === 2) {
@@ -481,7 +494,7 @@ test('法宝可定身、击退，照妖镜破除幻影并提供三秒弹道预�
   }
 });
 
-test('2–6 人全图始终落在安全区内，换人观战、移动和转向不改变投影', () => {
+test('2–6 人开局全图在安全区内，镜头始终居中跟随当前观察者，边角坐标可逆', () => {
   for (let count = 2; count <= 6; count++) {
     const g = practice(count);
     const { width, height } = g.map;
@@ -490,23 +503,22 @@ test('2–6 人全图始终落在安全区内，换人观战、移动和转向�
       assert.ok(!g.blocked(p.x, p.y));
     }
     for (const view of [
-      { left: 0, right: 1260, top: 0, bottom: 900, touch: false },
-      { left: 96, right: 1852, top: 0, bottom: 854, touch: true },
-      { left: 48, right: 1212, top: 25, bottom: 875, touch: true },
+      { w: 1260, h: 900, left: 0, right: 1260, top: 0, bottom: 900, touch: false },
+      { w: 1920, h: 854, left: 96, right: 1852, top: 0, bottom: 854, touch: true },
+      { w: 1260, h: 900, left: 48, right: 1212, top: 25, bottom: 875, touch: true },
     ]) {
-      const { X, Y } = arenaProjection(view, g);
       for (const p of g.players) {
         g.observerId = p.id;
         p.angle += Math.PI;
         p.x = width / 2 - 1;
-        const projection = arenaProjection(view, g);
+        const { X, Y, world } = arenaProjection(view, g);
+        close(X(p.x), view.w / 2);
+        close(Y(p.y), view.h / 2);
         for (const x of [-width / 2, width / 2]) {
           for (const y of [-height / 2, height / 2]) {
-            assert.ok(X(x) > view.left && X(x) < view.right);
-            assert.ok(Y(y) > view.top && Y(y) < view.bottom);
-            const hit = projection.world({ x: X(x), y: Y(y) });
-            close(hit.x, x);
-            close(hit.y, y);
+            const hit = world({ x: X(x), y: Y(y) });
+            close(wrap(hit.x - x, width), 0);
+            close(wrap(hit.y - y, height), 0);
           }
         }
       }
@@ -515,15 +527,18 @@ test('2–6 人全图始终落在安全区内，换人观战、移动和转向�
 });
 
 test('扩建后各人数的可走面积、外圈法宝路线和宽水道掉落点', () => {
-  // 上一版各档扣除水道和掩体后的面积，单位为平方米。
-  const previous = [2107.44, 2325.44, 2601.44, 3055.44, 3881.44];
+  // 扩建前各档扣除水道和掩体后的面积，单位为平方米。
+  const previous = [3993.57, 4631.59, 5316.88, 6049.43, 7236.86];
   for (let count = 2; count <= 6; count++) {
     const g = practice(count);
     const { width, height, wing, walls, gaps, pads, itemSpawns } = g.map;
-    const occupied = [...walls, ...gaps].reduce((area, o) => area + o.w * o.h, 0);
-    assert.ok(width * height - occupied > 1.8 * previous[count - 2]);
+    assert.ok(width * height > 1.3 * previous[count - 2]);
+    for (const p of g.players)
+      for (const q of g.players) if (p !== q) assert.ok(g.dist(p, q) >= 20);
     assert.equal(pads.length, 6);
-    assert.equal(g.artifacts.length, 2);
+    assert.equal(g.artifacts.length, 4);
+    assert.deepEqual(g.artifacts.map(a => a.type).sort(), ['葫芦', '葫芦', '照妖镜', '芭蕉扇'].sort());
+    assert.ok(g.artifacts.every(a => g.players.every(p => g.dist(a, p) > g.C.interact)));
     for (const [x, y] of itemSpawns) assert.ok(!g.blocked(x, y, 0.5));
     const outer = itemSpawns.filter(([x]) => Math.abs(x) < wing);
     assert.equal(outer.length, 4);
@@ -531,23 +546,33 @@ test('扩建后各人数的可走面积、外圈法宝路线和宽水道掉落�
       assert.ok(Math.abs(y) > Math.max(...g.map.bridges));
       for (let i = 0; i <= 40; i++) assert.ok(!g.blocked(x * i / 40, y));
     }
-    for (const gap of gaps) {
+    for (const gap of [...gaps, ...walls]) {
       const x = gap.x + gap.w / 2, y = gap.y + gap.h / 2;
       const point = g.safePoint(x, y);
       assert.ok(!g.blocked(point.x, point.y, 0.3));
-      assert.ok(Math.hypot(point.x - x, point.y - y) <= gap.w / 2 + 1);
+      assert.deepEqual(point, { x, y });
     }
   }
 });
 
-test('背后、远处和墙后均可见，投掷仍受墙体阻挡', () => {
+test('视野为含边界的 15 米世界坐标圆，墙不挡视野但挡瞄准和命中', () => {
   const g = practice(6);
-  for (const p of g.players)
-    for (const q of g.players) assert.ok(g.visible(p, q));
   const [p, q] = g.players;
-  Object.assign(p, { x: 6, y: 0, angle: Math.PI });
-  Object.assign(q, { x: 12, y: 0 });
+  assert.equal(SIGHT_RADIUS, 15);
+  assert.equal(g.visible(p, p), true);
+  assert.equal(g.visible(p, q), false);
+  assert.equal(g.nearestEnemy(p, 100), null);
+  for (const [x, y] of [[0, 15], [9, 12], [-12, 9], [15, 0]]) {
+    Object.assign(q, { x: p.x + x, y: p.y + y });
+    assert.ok(inSight(p, q, g.map) && g.visible(p, q));
+    q.x += x >= 0 ? 0.001 : -0.001;
+    assert.equal(g.visible(p, q), false);
+  }
+  const wall = g.map.structures.find(o => o.x > 0 && o.y < 0 && o.h > o.w);
+  Object.assign(p, { x: wall.x - 3, y: wall.y + wall.h / 2, angle: Math.PI });
+  Object.assign(q, { x: wall.x + wall.w + 3, y: wall.y + wall.h / 2 });
   assert.ok(g.visible(p, q) && !g.clearLine(p.x, p.y, q.x, q.y));
+  assert.equal(g.nearestEnemy(p), null);
   g.launch(p, 0, 1.5);
   g.step(0.3);
   assert.equal(g.ownW(p).bounces, 1);
@@ -556,23 +581,344 @@ test('背后、远处和墙后均可见，投掷仍受墙体阻挡', () => {
   assert.equal(g.visible(p, q), false);
 });
 
-test('海面拦住角色但允许飞行神兵越过，落地时回到可拾取处', () => {
+test('出手告警按观察者独立生成，只记出手点；暂停冻结，召回与移动均不暴露实时位置', () => {
+  const g = practice(4);
+  const [p, far, near, other] = g.players;
+  Object.assign(near, { x: 0, y: -5 });
+  g.primaryDown(p);
+  g.step(0.3);
+  g.aimPath(p);
+  assert.deepEqual(g.throwAlerts(far), []);
+  g.primaryUp(p, true);
+  assert.deepEqual(g.throwAlerts(far), []);
+  g.launch(p, -Math.PI / 2, 1.5);
+  assert.deepEqual(g.throwAlerts(p), []);
+  assert.deepEqual(g.throwAlerts(near), []);
+  const [alert] = g.throwAlerts(far);
+  assert.ok(alert.life >= 1.5 && alert.life <= 2);
+  assert.deepEqual(alert, {
+    owner: p.id, x: p.x, y: p.y, dx: Math.cos(-Math.PI / 2), dy: -1, life: alert.life,
+  });
+  assert.deepEqual(g.throwAlerts(other), [alert]);
+  assert.equal(g.visible(far, p), false);
+  assert.equal(g.visible(p, far), false);
+  g.observerId = far.id;
+  assert.deepEqual(g.snapshot().players[p.id], { id: p.id, char: p.char });
+  assert.deepEqual(g.snapshot().throwAlerts, [alert]);
+  g.throwAlerts(far)[0].x = 999;
+  p.x = 4;
+  near.y = -15;
+  g.step(0.25);
+  assert.deepEqual(g.throwAlerts(near), []);
+  const w = g.ownW(p);
+  g.startReturn(w, true);
+  assert.ok(w.dx > 0);
+  assert.equal(g.throwAlerts(far)[0].dx, alert.dx);
+  assert.equal(g.throwAlerts(far)[0].x, alert.x);
+  close(g.throwAlerts(far)[0].life, alert.life - 0.25);
+  g.pauseGame();
+  const paused = g.throwAlerts(far);
+  g.step(2);
+  assert.deepEqual(g.throwAlerts(far), paused);
+  g.resumeGame();
+  g.step(alert.life);
+  assert.deepEqual(g.throwAlerts(far), []);
+  g.launch(p, 0, 1);
+  assert.ok(g.throwAlerts(far).length);
+  g.beginRound();
+  assert.deepEqual(g.throwAlerts(g.players[1]), []);
+});
+
+test('视野外的弧线、反弹和弹反使用真实方向，反击按新出手者重新判定', () => {
+  const g = practice(4, 1);
+  const [p, far, rival] = g.players;
+  g.trySkill(p);
+  g.launch(p, -Math.PI / 2, 1.5);
+  g.step(0.2);
+  const w = g.ownW(p);
+  assert.ok(w.dx < -0.1);
+  close(g.throwAlerts(far)[0].dx, w.dx);
+  close(g.throwAlerts(far)[0].dy, w.dy);
+  const wall = g.map.structures.find(o => o.x > 0 && o.y < 0 && o.h > o.w);
+  Object.assign(p, { x: wall.x - 2, y: wall.y + wall.h / 2 });
+  Object.assign(far, { x: 0, y: -22 });
+  g.launch(p, 0, 1.5);
+  g.step(0.15);
+  assert.equal(w.bounces, 1);
+  close(g.throwAlerts(far)[0].dx, -1);
+  Object.assign(rival, { x: 0, y: 8, angle: Math.PI / 2 });
+  Object.assign(p, { x: 0, y: 10 });
+  g.launch(p, -Math.PI / 2, 1.5);
+  g.tryMelee(rival);
+  g.step(3 * dt);
+  assert.equal(g.attacker(w), rival.id);
+  const [counter] = g.throwAlerts(far);
+  assert.equal(counter.owner, rival.id);
+  close(counter.y, 8);
+  close(counter.dy, 1);
+  assert.deepEqual(g.throwAlerts(rival), []);
+});
+
+test('AI 不按隐藏坐标追击；可朝出手点盲投，不会随视野外对手转向', () => {
+  function search(x) {
+    const g = practice(2, 0, { random: () => 0 });
+    const [p, bot] = g.players;
+    p.x = x;
+    bot.aiThink = 0;
+    g.step(0.2);
+    assert.equal(bot.charge, null);
+    assert.equal(bot.aiMemory, null);
+    return [bot.moveX, bot.moveY];
+  }
+  assert.deepEqual(search(4), search(-4));
+  const g = practice(2, 0, { random: () => 0 });
+  const [p, bot] = g.players;
+  bot.aiThink = 0;
+  g.launch(p, Math.PI / 2, 1.5);
+  g.update(dt);
+  assert.ok(bot.charge);
+  p.x = 6;
+  g.step(g.C.fullCharge + .05);
+  const w = g.ownW(bot);
+  assert.equal(w.state, 'out');
+  close(w.dx, 0);
+  close(w.dy, 1);
+  assert.equal(g.throwAlerts(p)[0].owner, bot.id);
+  assert.equal(g.visible(p, bot), false);
+});
+
+test('天眼与照妖镜不扩大视野，远处的分身与武器拾取不泄露给观察者', () => {
+  const sounds = [];
+  const g = practice(2, 2, { sound: (name) => sounds.push(name) });
+  const [p, q] = g.players;
+  q.char = 0;
+  g.trySkill(q);
+  g.primaryDown(q);
+  assert.deepEqual(sounds, []);
+  g.trySkill(p);
+  p.artifact = '照妖镜';
+  g.tryArtifact(p);
+  assert.equal(q.clones.length, 2);
+  assert.equal(g.visible(p, q), false);
+  assert.equal(g.nearestEnemy(p, 100), null);
+  assert.deepEqual(g.aimPath(q), []);
+  assert.deepEqual(g.snapshot().players[q.id], { id: q.id, char: q.char });
+  assert.deepEqual(g.snapshot().weapons[q.id], { owner: q.id });
+  g.cancelCharge(q);
+  const w = g.ownW(q);
+  Object.assign(w, { state: 'dropped', x: q.x, y: q.y });
+  g.tryPickup(q);
+  assert.equal(w.state, 'held');
+  assert.ok(!g.feed.some((f) => f.s.includes('拾回神兵')));
+  assert.ok(!sounds.includes('pick'));
+});
+
+test('盲投命中、护盾与弹反照常结算，只有弹反出手点可告警', () => {
+  for (const defense of ['none', 'shield', 'parry']) {
+    const sounds = [];
+    const g = practice(4, 0, { sound: (name) => sounds.push(name) });
+    const [p, q] = g.players;
+    assert.equal(g.visible(p, q), false);
+    if (defense === 'shield') {
+      q.char = 4;
+      g.trySkill(q);
+    }
+    g.launch(p, -Math.PI / 2, 1.5);
+    g.step(.5);
+    if (defense === 'parry') g.tryMelee(q);
+    g.step(0.12);
+    assert.equal(q.hp, q.maxHp - (defense === 'none' ? 3 : 0));
+    if (defense === 'shield') assert.equal(q.buff, 0);
+    assert.equal(g.ownW(p).rally, defense === 'parry' ? 1 : 0);
+    assert.deepEqual(g.throwAlerts(p).map((a) => a.owner), defense === 'parry' ? [q.id] : []);
+    assert.deepEqual(sounds, ['throw']);
+    assert.equal(g.shake, 0);
+    assert.equal(g.hitPause, 0);
+    assert.equal(g.tutorialStep, 2);
+    assert.equal(g.floaters.length, 0);
+    assert.ok(!g.feed.some((f) => f.s.includes('弹反')));
+  }
+});
+
+test('视野外的淘汰只更新存活数，视野内的命中和自己受伤仍有反馈', () => {
+  const sounds = [];
+  const g = practice(5, 0, { sound: (name) => sounds.push(name) });
+  const [p, q, near, far] = g.players;
+  g.damage(far.id, q.id, q.hp, '持械近战');
+  g.update(dt);
+  assert.equal(g.snapshot().alive, 4);
+  assert.equal(g.feed.some((f) => f.s.includes('淘汰')), false);
+  assert.equal(g.floaters.length, 0);
+  assert.deepEqual(sounds, []);
+  // 以受击瞬间的可见性为准，击退跨过边界也应正确结算。
+  Object.assign(near, { x: p.x, y: p.y + SIGHT_RADIUS });
+  g.damage(p.id, near.id, near.hp, '飞行直击', Math.PI / 2, 1);
+  g.update(dt);
+  assert.equal(g.snapshot().alive, 3);
+  assert.ok(g.feed.some((f) => f.s.includes('03 号 淘汰')));
+  assert.deepEqual(sounds, ['heavy']);
+  assert.ok(g.hitPause > 0 && g.shake > 0);
+  g.damage(far.id, p.id, 1, '回程命中');
+  g.update(dt);
+  assert.equal(p.hp, p.maxHp - 1);
+  assert.deepEqual(sounds, ['heavy', 'hit']);
+});
+
+test('视野外的神兵碰撞和扣押保留自身状态，不播报对方动作与身份', () => {
+  const sounds = [];
+  const g = practice(4, 0, { sound: (name) => sounds.push(name) });
+  const [p, q] = g.players;
+  const w = g.ownW(p);
+  g.launch(p, -Math.PI / 2, 1.5);
+  g.step(.5);
+  g.launch(q, Math.PI / 2, 1.5);
+  g.step(0.1);
+  assert.equal(w.state, 'knocked');
+  assert.ok(g.feed.some((f) => f.s.includes('当前空手')));
+  assert.ok(!g.feed.some((f) => f.s.includes('互撞')));
+  assert.deepEqual(sounds, ['throw']);
+  g.step(0.6);
+  Object.assign(q, { x: w.x, y: w.y });
+  g.ownW(q).state = 'held';
+  assert.equal(g.visible(p, q), false);
+  g.tryPickup(q);
+  assert.equal(w.state, 'detained');
+  assert.ok(g.feed[0].s.includes('被扣押'));
+  assert.ok(!g.feed[0].s.includes('02 号'));
+  assert.deepEqual(sounds, ['throw']);
+});
+
+test('角色与飞行神兵均可穿越冰面，滑过掉落点后可折返取回', () => {
   const g = practice();
   const [p, q] = g.players;
-  const bank = g.map.height / 2;
+  const bank = g.map.bank;
   Object.assign(p, { x: bank - 1, y: 6 });
   Object.assign(q, { x: g.map.wing + 1, y: 6 });
   g.keys.d = true;
   g.launch(p, 0, 1.5);
-  g.step(0.5);
-  assert.ok(p.x < bank && p.x > bank - 1);
+  g.step(g.dist(p, q) / g.ownW(p).speed + 0.04);
+  assert.ok(p.x > bank && p.x < g.map.wing);
   assert.equal(q.hp, q.maxHp - 3);
   const w = g.ownW(p);
   g.dropWeapon(w, (bank + g.map.wing) / 2, 6);
+  g.keys.d = false;
   g.step(0.6);
   assert.equal(w.state, 'dropped');
   assert.ok(!g.blocked(w.x, w.y, 0.3));
-  assert.ok(Math.abs(w.y - 6) < 4 && w.x > 0);
+  assert.ok(w.x > bank && w.x < g.map.wing);
+  assert.ok(p.x > w.x + g.C.interact);
+  g.keys.a = true;
+  g.step(0.4);
+  g.tryPickup(p);
+  assert.equal(w.state, 'held');
+});
+
+test('仅内部水道结冰，桥及岸线、外圈和重复地图边界属于陆地', () => {
+  for (let count = 2; count <= 6; count++) {
+    const { map } = practice(count);
+    const { width, height, bank, wing, bridges, bridgeHalf } = map;
+    for (const gap of map.gaps) {
+      const x = gap.x + gap.w / 2, y = gap.y + gap.h / 2;
+      assert.ok(isIce(map, { x, y }));
+      assert.ok(isIce(map, { x: x - width, y: y + height }));
+      for (const edge of [bank, wing, wing + 0.1, width / 2])
+        assert.ok(!isIce(map, { x: Math.sign(x) * edge, y }));
+      for (const edge of [-height / 2, -bank - 0.1, -bank, bank, bank + 0.1, height / 2])
+        assert.ok(!isIce(map, { x, y: edge }));
+      for (const lane of bridges) {
+        for (const edge of [-1, 1]) {
+          assert.ok(!isIce(map, { x, y: lane + edge * bridgeHalf }));
+          assert.ok(isIce(map, { x, y: lane + edge * (bridgeHalf + 0.01) }));
+        }
+      }
+    }
+  }
+});
+
+test('人和 AI 在冰上均缓慢起步、渐进反向，松手后滑行约 2.52 米再停稳', () => {
+  const g = practice();
+  const [p, q] = g.players;
+  const x = (g.map.bank + g.map.wing) / 2;
+  Object.assign(p, { x, y: 8 });
+  Object.assign(q, { x: -x, y: 8, moveY: 1 });
+  const run = (frames, speed) => {
+    g.step(frames * dt);
+    close(p.vy, speed);
+    close(q.vy, speed);
+    close(q.y, p.y);
+  };
+  g.keys.s = true;
+  run(10, 3.87);
+  run(10, 7.74);
+  g.keys.s = false;
+  g.keys.w = true;
+  q.moveY = -1;
+  run(10, 3.87);
+  run(10, 0);
+  run(20, -7.74);
+  g.keys.w = false;
+  q.moveY = 0;
+  const y = p.y;
+  run(20, -3.87);
+  run(21, 0);
+  close(y - p.y, 2.5155);
+  run(60, 0);
+  close(y - p.y, 2.5155);
+});
+
+test('滑上两岸、桥面和外圈陆地后，立即恢复随按随停', () => {
+  for (const [axis, edge, direction, key] of [
+    ['x', 'bank', -1, 'a'], ['x', 'wing', 1, 'd'],
+    ['y', 'bridgeHalf', -1, 'w'], ['y', 'bank', 1, 's'],
+  ]) {
+    const g = practice();
+    const p = g.players[0];
+    Object.assign(p, { x: (g.map.bank + g.map.wing) / 2, y: 8 });
+    p[axis] = g.map[edge] - direction * 0.55;
+    g.keys[key] = true;
+    assert.ok(isIce(g.map, p));
+    for (let i = 0; i < 30 && isIce(g.map, p); i++) g.update(dt);
+    assert.ok(!isIce(g.map, p));
+    const landing = p[axis];
+    g.keys[key] = false;
+    g.update(dt);
+    close(p[axis], landing);
+    g.keys[key] = true;
+    g.update(dt);
+    close(p['v' + axis], direction * g.C.moveSpeed);
+  }
+});
+
+test('冰上转角和加速结束不会叠速，定身、闪避与击退不累积滑行动量', () => {
+  const g = practice(2, 1);
+  const p = g.players[0];
+  Object.assign(p, { x: (g.map.bank + g.map.wing) / 2, y: 8, buff: 0.5 });
+  g.keys.s = true;
+  g.step(0.4);
+  close(p.vy, 11.61);
+  g.keys.s = false;
+  g.keys.d = true;
+  g.update(dt);
+  assert.ok(p.vx > 0 && p.vy > p.vx);
+  g.keys.w = true;
+  for (let i = 0; i < 30; i++) {
+    g.update(dt);
+    assert.ok(Math.hypot(p.vx, p.vy) <= (p.buff > 0 ? 11.61 : 7.74) + 1e-6);
+  }
+  p.stun = 0.2;
+  g.keys.d = g.keys.w = false;
+  const before = p.y;
+  g.step(0.3);
+  close(p.y, before);
+  g.tryDodge(p, Math.PI / 2);
+  g.step(0.3);
+  assert.ok(isIce(g.map, p));
+  close(p.vy, 0);
+  const y = p.y;
+  g.damage(1, 0, 1, '飞行直击', Math.PI / 2, 2);
+  g.step(0.3);
+  close(p.y, y + 2);
+  close(p.vy, 0);
 });
 
 test('三路桥面均能通行，青阵加速离开后失效', () => {
@@ -580,14 +926,14 @@ test('三路桥面均能通行，青阵加速离开后失效', () => {
     for (const lane of [-1, 0, 1]) {
       const g = practice();
       const p = g.players[0];
-      p.x = side * (g.map.height / 2 - 4);
+      p.x = side * (g.map.bank - 4);
       p.y = g.map.bridges[lane + 1];
       g.keys[side > 0 ? 'd' : 'a'] = true;
       g.update(dt);
-      close(p.vx * side, lane ? 7.5 : 5);
-      g.step((g.map.wing - Math.abs(p.x) + 1) / 5);
+      close(p.vx * side, lane ? 12.9 : 8.6);
+      g.step(1.5);
       assert.ok(p.x * side > g.map.wing);
-      close(p.vx * side, 5);
+      close(p.vx * side, g.C.moveSpeed);
     }
   }
 });
@@ -646,8 +992,11 @@ test('2–6 人标准及快速对局整场跑通，角色及武器坐标始终�
       g.start(count, mode, mode === 'quick' ? (count + 4) % g.CHARS.length : count);
       for (let second = 0; second < 800 && g.state !== 'matchover'; ++second) {
         g.step(1);
-        for (const obj of [...g.players, ...g.weapons])
-          assert.ok(Number.isFinite(obj.x) && Number.isFinite(obj.y));
+        const { width, height } = g.map;
+        for (const obj of [...g.players, ...g.weapons, ...g.phantoms]) {
+          assert.ok(obj.x >= -width / 2 && obj.x < width / 2);
+          assert.ok(obj.y >= -height / 2 && obj.y < height / 2);
+        }
       }
       assert.equal(g.state, 'matchover');
       assert.equal(Math.max(...g.scores), 2);

@@ -1,5 +1,5 @@
 import { build, context } from 'esbuild';
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 
 // render.ts loads @pixi/unsafe-eval, which installs the CSP-safe uniform sync.
 // Exclude Pixi 7's unused code generators from packages scanned by mini hosts.
@@ -26,14 +26,18 @@ const options = {
   outfile: 'dist/web/game.js',
   plugins: [staticShaders],
 };
-// Only the rendered pages and local sound effects ship with the game.
+// All visuals are drawn locally. Only ship sound effects as external files.
 const assets = (await readdir('assets/sfx'))
   .filter((name) => name.endsWith('.mp3'))
   .map((name) => 'assets/sfx/' + name);
-assets.push('assets/heroes.png', 'assets/legends.png', 'assets/lagoon.jpg', 'assets/beach.jpg');
 
 async function copyAssets(dest) {
   await mkdir(dest + '/assets/sfx', { recursive: true });
+  // An incremental build over a previous 3D release must also drop its
+  // generated texture pages, especially in the size-limited mini hosts.
+  for (const file of ['heroes.png', 'legends.png', 'weapons.png', 'lagoon.jpg', 'beach.jpg']) {
+    await rm(dest + '/assets/' + file, { force: true });
+  }
   for (const path of assets) {
     await copyFile(path, dest + '/' + path);
   }
@@ -60,8 +64,7 @@ if (process.argv.includes('--serve')) {
 
   const embedded = {};
   for (const path of assets) {
-    const mime = path.endsWith('.mp3') ? 'audio/mpeg' : path.endsWith('.png') ? 'image/png' : 'image/jpeg';
-    embedded[path] = 'data:' + mime + ';base64,' + await readFile(path, 'base64');
+    embedded[path] = 'data:audio/mpeg;base64,' + await readFile(path, 'base64');
   }
   const script = 'globalThis.__embeddedGameAssets=' + JSON.stringify(embedded) + ';\n' +
     await readFile(options.outfile, 'utf8');

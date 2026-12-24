@@ -205,6 +205,9 @@ test('移动速度决定待机和奔跑，共用骨架的角色、图鉴与新�
   assert.equal(samplePlayer(g, first), a);
   assert.equal(previewPose(g, 0).name, 'run');
   assert.notEqual(previewPose(g, 0).actor, a);
+  assert.equal(rigStats(g).players[2], null);
+  second.x = first.x + 4;
+  second.y = first.y;
   const stats = rigStats(g);
   assert.equal(stats.regions, 44);
   assert.equal(stats.players[2].name, 'idle');

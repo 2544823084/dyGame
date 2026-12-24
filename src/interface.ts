@@ -4,9 +4,10 @@ import type { Glyph } from './ornament.js';
 import { platform } from './platform.js';
 import { motionNames } from './pose.js';
 import { previewPose } from './actors.js';
-import { prepareArt } from './arena-art.js';
+import { heldWeapon, prepareArt } from './arena-art.js';
 import { titleShimmer, drawAura } from './shaders.js';
 import { accents, badge, glyph, gold, ink, ivory, panel } from './ornament.js';
+import { SIGHT_RADIUS } from './vision.js';
 import { drawMascot } from './mascots.js';
 
 const bold = { weight: 'bold' } as const,
@@ -112,11 +113,19 @@ export class Interface {
   beach() {
     const { r, g } = this;
     const t = g.globalT;
-    r.image('lobby:beach', r.w / 2, 450, r.w, 900);
+    r.image('lobby:beach', r.w / 2, 450, r.viewportWidth, r.viewportHeight);
+    for (let k = 0; k < 7; k++) {
+      const px = ((k * 369 + t * (7 + k)) % (r.w + 480)) - 240;
+      const w = 145 + (k * 73 % 232);
+      r.image('lobby:cloud', px, 83 + (k * 97 % 131), w, .36 * w, { alpha: .85 });
+    }
     for (const side of [-1, 1]) {
-      const x = side === -1 ? 0 : r.w;
+      const x = r.w / 2 + side * r.viewportWidth / 2;
       const w = Math.min(460, r.w * .25);
       r.image('lobby:flags', x + side * -.5 * w, 59, w, w * .41, { flipX: side > 0 });
+      r.image('lobby:flowers', x - side * w * .45, (r.h + r.viewportHeight) / 2, w, w * .65, {
+        anchorY: 1, flipX: side > 0,
+      });
     }
     for (let k = 0; k < 28; k++) {
       const x = ((k * 597) % r.w), y = 397 + (k * 47 % 120);
@@ -218,9 +227,8 @@ export class Interface {
           alpha: .8, rotation: .08 * Math.sin(t * 1.6),
         });
       }
-      r.image('lobby:shadow', x + gapX * .065, stageY + 38, gapX * 1.15, 85 * scale, { alpha: .77 });
+      r.image('lobby:shadow', x, stageY + 48, gapX * .89, 55 * scale, { alpha: .23 });
       r.image('lobby:stage' + j, x, y + 10, gapX * .9, 98 * scale);
-      r.image('lobby:shadow', x + 8, y + 3, gapX * .67, 45 * scale, { alpha: .69 });
       const cheer = on && this.fade < 1;
       const hop = cheer ? Math.sin(this.fade * Math.PI) : 0;
       r.image((cheer ? 'cheer' : 'mascot') + j, x, cy - 18 * hop, diameter, diameter, {
@@ -347,29 +355,13 @@ export class Interface {
         },
         g.leftHand,
       );
-      label('打击震屏', 585);
-      this.button(
-        'normalShake',
-        '标准',
-        x - 22,
-        585,
-        227,
-        () => {
-          g.reducedShake = false;
-        },
-        !g.reducedShake,
-      );
-      this.button(
-        'lowShake',
-        '关闭',
-        x + 222,
-        585,
-        227,
-        () => {
-          g.reducedShake = true;
-        },
-        g.reducedShake,
-      );
+      label('战斗反馈', 585);
+      this.button('vibration', g.vibration ? '震动 · 开' : '震动 · 关', x - 22, 585, 227, () => {
+        g.vibration = !g.vibration;
+      }, g.vibration);
+      this.button('shake', g.reducedShake ? '精简动效' : '完整动效', x + 222, 585, 227, () => {
+        g.reducedShake = !g.reducedShake;
+      }, !g.reducedShake);
       r.text('单人对战 ' + (g.playerCount - 1) + ' 名电脑对手，先赢两回合夺冠', x, 658, 23, sea);
     } else if (sheet === 'detail') {
       const c = g.CHARS[g.selected];
@@ -382,7 +374,7 @@ export class Interface {
       const casting = name === 'charge' || name === 'skill' || name === 'parry' || name === 'recall';
       r.image('lobby:burst', cx, cy, 395, 395, { rotation: t * .19 });
       r.image('lobby:stage' + g.selected, cx, cy + 125, 259, 74);
-      r.image('lobby:shadow', cx, cy + 119, 176, 40, { alpha: .59 });
+      r.image('lobby:shadow', cx, cy + 156, 225, 38, { alpha: .22 });
       if (casting) drawAura(r, cx, cy, 354, t, tint, 0.88, name === 'recall');
       for (let i = 0; i < 14; i++) {
         const k = (i * 0.61 + t * 0.38) % 1;
@@ -391,26 +383,13 @@ export class Interface {
         r.image('sparkle', px, py, 15, 15, { alpha: Math.sin(k * Math.PI) * 0.87, add: true, tint });
       }
       drawMascot(r, actor, g.selected, cx, cy, 276, 1);
-      const mount = actor.mount(cx, cy, 276, 1, undefined, 1.54);
       const flight =
         name === 'throw'
           ? Math.min(1, time / 0.24)
           : name === 'recall'
             ? Math.max(0, 1 - time / 0.21)
             : 0;
-      const size = mount.width * (1 - flight * 0.45);
-      if (flight < 1)
-        r.image(
-          'arena:weapon' + g.selected,
-          mount.x + flight * 62,
-          mount.y - flight * 85,
-          size,
-          (size * 2) / 3,
-          {
-            rotation: mount.rotation + flight * Math.PI * 2,
-            alpha: 1 - flight * flight,
-          },
-        );
+      if (flight < 1) heldWeapon(r, actor, g.selected, cx, cy, 276, 1, { flight, scale: 1.54 });
       if (casting) {
         r.image('sparkle', cx + (actor.grip.x * 276) / 192, cy + (actor.grip.y * 276) / 192, 98, 98, {
           rotation: t * 4,
@@ -453,28 +432,34 @@ export class Interface {
       line(c.desc, 516, ink);
       line(c.tip, 579, coral);
     } else {
-      const hints = platform.touch
+      const hints = r.touch
         ? [
             ['移动', '摇杆移动，拖动空白处调整朝向。'],
-            ['投掷', '按住神兵键蓄力，拖动瞄准，松手投出。'],
-            ['召回', '侧移后再点神兵键，让回程穿过对手。'],
+            ['投掷', '轻点即投，按住拖动瞄准，松手投出。'],
+            ['召回', '飞行中或停驻后点「召回」，神兵不会自动回手。'],
             ['反击', '迎面挥击可弹反，闪避能躲开追击。'],
-            ['夺兵', '神兵相撞会落地。靠近拾回，或扣押敌兵 5 秒。'],
+            ['夺兵', '神兵被击落须靠近拾取，也能扣押敌兵 5 秒。'],
           ]
         : [
             ['移动', 'WASD 移动，鼠标或方向键瞄准。'],
-            ['投掷', '按住左键或 K 蓄力，松开投出，金色墙面可反弹。'],
-            ['召回', '侧移后再点左键或 K，让回程穿过对手。'],
+            ['投掷', '轻点左键或 K 即投，按住蓄力，右键取消。'],
+            ['召回', '飞行中或停驻后用左键、右键或 K 手动召回。'],
             ['反击', 'J 迎面挥击弹反，空格闪避，Q 使用神技。'],
-            ['夺兵', 'E 拾回或扣押敌兵 5 秒，也能拾取法宝，R 使用。'],
+            ['夺兵', '神兵被击落须靠近按 E 拾取，也能扣押敌兵 5 秒。'],
           ];
-      hints.push(['三岛', '过桥抢法宝，踏青阵加速。神兵能飞越海面。']);
+      hints.splice(2, 0, ['满蓄', `按住 ${g.C.fullCharge}～${g.C.fullEnd} 秒满蓄，继续按住威力衰减。`]);
+      hints.push(['法宝', '金菱标出法宝刷新点。' + (r.touch ? '抢占两翼，拾取后点按使用。' : '两翼争夺，E 拾取，R 使用。')]);
+      hints.push(['视野', `${SIGHT_RADIUS} 米外隐藏对手。远处投掷会标出起点和方向。`]);
+      hints.push(['地形', '四边相通，冰滑桥稳。青纹墙会移动，人可穿墙。']);
+      hints.push(['借墙', '金色长边反弹，深色短端截停。看紫线绕过掩体。']);
+      hints.push(['传送', '同色门双向相通，走入即传。出口在圈外时入口关闭。']);
+      hints.push(['冷却', '每人冷却 3 秒。先离开门圈，再走入才能传送。']);
       hints.forEach(([label, msg], i) => {
-        const y = 258 + i * 65;
-        r.text(label, x - 331, y, 29, coral, centerTitle);
+        const y = 224 + i * 36;
+        r.text(label, x - 331, y, 27, coral, centerTitle);
         r.text(msg, x - 252, y, 25, ink, { align: 'left', maxWidth: 637 });
       });
-      r.text('先赢两回合夺冠  ·  空手连击两次可击落对手神兵', x, 652, 25, sea);
+      r.text('反弹命中扣 2 点，满蓄扣 3 点  ·  先赢两回合夺冠', x, 662, 25, sea);
     }
     if (sheet !== 'detail')
       this.button('done', sheet === 'guide' ? '明白了' : '确 定', x, 730, 320, close, true, 70);
@@ -497,10 +482,13 @@ export class Interface {
       ink,
     );
     this.button('resume', '继续对局', x, 392, 464, () => g.resumeGame(), true, 82);
-    this.button('mute', g.muted ? '音效已关闭' : '音效已开启', x - 122, 491, 224, () => this.mute());
-    this.button('shake', g.reducedShake ? '震屏已关闭' : '震屏已开启', x + 122, 491, 224, () => {
+    this.button('mute', g.muted ? '音效关' : '音效开', x - 158, 491, 148, () => this.mute(), !g.muted);
+    this.button('vibration', g.vibration ? '震动开' : '震动关', x, 491, 148, () => {
+      g.vibration = !g.vibration;
+    }, g.vibration);
+    this.button('shake', g.reducedShake ? '精简动效' : '完整动效', x + 158, 491, 148, () => {
       g.reducedShake = !g.reducedShake;
-    });
+    }, !g.reducedShake);
     this.button('restart', '重新挑战', x, 581, 464, () => this.start());
     this.button('menu', '返回选将', x, 672, 464, () => this.menu());
   }
@@ -523,7 +511,7 @@ export class Interface {
       const size = Math.min(530, r.right - x - 432);
       r.image('lobby:burst', heroX, 393, size * 1.4, size * 1.4, { rotation: g.globalT * .23 });
       r.image('lobby:stage' + winner.char, heroX, 588, size * .93, size * .29);
-      r.image('lobby:shadow', heroX, 576, size * .62, size * .11, { alpha: .72 });
+      r.image('lobby:shadow', heroX, 627, size * .77, size * .12, { alpha: .23 });
       r.image('mascot' + winner.char, heroX, 583 - size * .42 + Math.sin(g.globalT * 3) * 10, size, size);
       panel(r, heroX, 707, 304, 80);
       glyph(r, 'trophy', heroX - 107, 702, 50, { tint: 0xffdd34 });

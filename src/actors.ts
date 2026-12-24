@@ -20,13 +20,15 @@ const previews: Actor[] = [];
 export function samplePlayer(g: Game, p: Player) {
   let actor = active.get(p);
   if (!actor) active.set(p, (actor = new Actor(models[g.CHARS[p.char].rig], p.char)));
-  return actor.play(combatCue(g, p), g.globalT);
+  const cue = combatCue(g, p), lag = g.clock.lag / 60;
+  cue.time = Math.max(0, cue.time - lag);
+  return actor.play(cue, g.globalT - lag);
 }
 export function rigStats(g: Game) {
   return {
     regions,
     preview: previews[g.selected]?.inspect(),
-    players: g.players.map((p) => active.get(p)?.inspect()),
+    players: g.players.map((p) => g.visible(g.players[g.observerId], p) ? active.get(p)?.inspect() : null),
   };
 }
 

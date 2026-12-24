@@ -11,6 +11,7 @@ export interface PointerData {
 }
 export type PointerPhase = 'down' | 'move' | 'up' | 'cancel';
 export type KeyPhase = 'down' | 'up';
+export type HapticStrength = 'light' | 'medium' | 'heavy' | 'stop';
 
 interface Listeners {
   pointer?(type: PointerPhase, data: PointerData): void;
@@ -34,6 +35,7 @@ export interface Viewport extends Bounds {
 }
 
 interface HostWindow {
+  platform?: string;
   screenWidth: number;
   screenHeight: number;
   windowWidth: number;
@@ -72,6 +74,11 @@ interface MiniHost {
   createCanvas(): MiniCanvas;
   createImage(): MiniImage;
   createInnerAudioContext(): MiniAudio;
+  vibrateShort?(options: {
+    type: Exclude<HapticStrength, 'stop'>;
+    fail(): void;
+  }): void | Promise<unknown>;
+  getDeviceInfo?(): { platform?: string };
   getSystemInfoSync(): HostWindow;
   getWindowInfo?(): HostWindow;
   getMenuButtonLayout?(): Bounds;
@@ -266,6 +273,46 @@ function frame(callback: FrameRequestCallback) {
   return setTimeout(() => callback(now()), 1000 / 60);
 }
 
+const touch = !!api || matchMedia('(pointer:coarse)').matches;
+// 只在启动时识别桌面小游戏宿主，操作时不再同步查询系统信息。
+function mobileHost() {
+  if (!api) return touch;
+  try {
+    if (!api.vibrateShort) return false;
+    const os = api.getDeviceInfo?.()?.platform ?? api.getSystemInfoSync?.()?.platform;
+    return !/^(windows|win32|mac|linux|devtools|pc)/i.test(os ?? '');
+  } catch {
+    return true;
+  }
+}
+const mobile = mobileHost();
+const pulseMs = { light: 14, medium: 26, heavy: 44 } as const;
+let lastPulse = -Infinity, lastStrength = 0;
+const ignoreFailure = () => {};
+function haptic(strength: HapticStrength) {
+  if (!mobile || (hidden && strength !== 'stop')) return;
+  try {
+    if (strength === 'stop') {
+      if (!lastStrength) return;
+      lastStrength = 0;
+      // 小游戏的原生短振是一次性脉冲，无取消接口。
+      if (!api) navigator.vibrate?.(0);
+      return;
+    }
+    const duration = pulseMs[strength], time = now();
+    // 同一帧的多个事件只允许升级力度，绝不排队补振。
+    if (time >= lastPulse && time - lastPulse < 40 && duration <= lastStrength) return;
+    if (api) {
+      const result = api.vibrateShort?.({ type: strength, fail: ignoreFailure });
+      result?.catch?.(ignoreFailure);
+    } else if (!navigator.vibrate || navigator.vibrate(duration) === false) return;
+    lastPulse = time;
+    lastStrength = duration;
+  } catch {
+    /* 设备不支持或系统禁用触觉反馈时，输入和战斗继续。 */
+  }
+}
+
 type Voice = { id: string | null; t: number; audio: HTMLAudioElement | MiniAudio };
 const voices: Voice[] = [];
 let hidden = false;
@@ -400,7 +447,7 @@ export const platform = {
   name: platformName,
   mini: !!api,
   canvas,
-  touch: !!api || matchMedia('(pointer:coarse)').matches,
+  touch,
   size,
   configurePixi,
   createCanvas,
@@ -408,6 +455,7 @@ export const platform = {
   load,
   save,
   sound,
+  haptic,
   now,
   frame,
   fullscreen,

@@ -1,4 +1,6 @@
 import type { Scene } from './render.js';
+import type { Actor } from './pose.js';
+import type { Charge, Game } from './game.js';
 
 type Paint = string | CanvasGradient;
 type Brush = CanvasRenderingContext2D;
@@ -12,6 +14,25 @@ export const combatTints = [
   0xffa22c, 0xff5167, 0x229bff, 0xab65fb,
   0x48c590, 0xff6598, 0x43ccf1, 0xed7736,
 ];
+
+const chargeColors = {
+  cancel: '#ff6c6a', start: '#a7c7dc', fading: '#ff854e', full: '#ffe44e', build: '#5bfff1',
+};
+
+// The weapon, the overhead gauge and the touch button all read the same
+// charge window. A late throw retains a portion of its range.
+export function chargeMeter(g: Game, charge: Charge) {
+  const { t, cancel } = charge;
+  const { minCharge, fullCharge, fullEnd } = g.C;
+  const fading = t > fullEnd;
+  const full = !cancel && !fading && t >= fullCharge;
+  const amount = fading ? g.chargeInfo(t).range / g.chargeInfo(fullCharge).range
+    : Math.min(1, t / fullCharge);
+  const color = cancel ? chargeColors.cancel : t < minCharge ? chargeColors.start
+    : fading ? chargeColors.fading : full ? chargeColors.full : chargeColors.build;
+  const pulse = full && !g.reducedShake ? Math.max(0, 1 - (t - fullCharge) / .28) : 0;
+  return { full, fading, amount, color, pulse };
+}
 
 function ramp(gradient: CanvasGradient, stops: readonly string[]) {
   stops.forEach((s, i) => gradient.addColorStop(i / (stops.length - 1), s));
@@ -183,6 +204,29 @@ function ironCudgel(c: Brush) {
   }
 }
 
+// The grip and the weapon share one animated joint, even during a mirrored swing.
+export function heldWeapon(
+  r: Scene, pose: Actor, id: number, x: number, y: number, size: number, dir: number,
+  { sweep, alpha = 1, flight = 0, scale = size / 112 }: {
+    sweep?: number; alpha?: number; flight?: number; scale?: number;
+  } = {},
+) {
+  const mount = pose.mount(x, y, size, dir, sweep, scale);
+  const { x: wx, y: wy, rotation, width } = mount;
+  const w = width * (1 - flight * .45);
+  r.image('arena:weapon' + id, wx + flight * 62, wy - flight * 85, w, w * 2 / 3, {
+    rotation: rotation + flight * TAU, alpha: alpha * (1 - flight * flight),
+  });
+  if (!flight && alpha === 1) {
+    const k = size / 192;
+    r.image('hero:fist' + id, x + dir * pose.grip.x * k, y + pose.grip.y * k, 50 * k, 50 * k, {
+      rotation: pose.grip.angle * dir, flipX: dir < 0,
+    });
+  }
+  const tip = width * (id === 1 ? 0 : id === 5 ? .34 : .46);
+  return { x: wx + Math.cos(rotation) * tip, y: wy + Math.sin(rotation) * tip };
+}
+
 function relic(c: Brush, i: number) {
   c.translate(64, 64);
   c.rotate(0.35);
@@ -296,17 +340,36 @@ export function prepareArt(r: Scene) {
     c.fillStyle = light;
     c.fillRect(0, 0, 128, 128);
   });
-  r.paint('arena:cast', 128, 128, (c) => {
-    c.fillStyle = ramp(c.createRadialGradient(64,64,13,64,64,64), [
-      'rgba(32,45,54,.4)', 'rgba(32,45,54,.37)', 'rgba(32,45,54,.29)', 'rgba(32,45,54,0)',
-    ]);
-    c.fillRect(0, 0, 128, 128);
-  });
   r.paint('arena:shadow', 96, 96, (c) => {
     circle(c, 48, 48, 47, 'rgba(21,54,81,.24)');
   });
   r.paint('arena:base', 128, 128, (c) => {
     circle(c, 64, 64, 56, null, '#ffffff', 10);
+  });
+  r.paint('arena:charged', 128, 128, c => {
+    c.translate(64, 64);
+    circle(c, 0, 0, 47, null, '#ff9f26', 9);
+    circle(c, 0, 0, 47, null, '#fff19c', 5);
+    for (let i = 0; i < 4; i++) {
+      poly(c, [0,31,5,47,0,63,-5,47], WHITE);
+      c.rotate(TAU / 4);
+    }
+  });
+  r.paint('arena:release', 128, 96, c => {
+    // Leave the trajectory clear between the two wind strokes.
+    for (const side of [-1, 1]) {
+      c.save();
+      c.translate(0, 48);
+      c.scale(1, side);
+      c.beginPath();
+      c.moveTo(3, 42);
+      c.quadraticCurveTo(55, 15, 126, 27);
+      c.quadraticCurveTo(46, 27, 3, 42);
+      c.fillStyle = '#fff9cb';
+      c.fill();
+      poly(c, [30,47,58,36,90,36], '#ffc431');
+      c.restore();
+    }
   });
   r.paint('arena:player', 128, 128, (c) => {
     circle(c, 64, 64, 54, 'rgba(255,213,47,.42)', INK, 18);
@@ -320,6 +383,31 @@ export function prepareArt(r: Scene) {
       circle(c, 36, 36, 28, mine ? GOLD : WHITE);
     });
   }
+  // Batch eight outlined dashes into a single sprite on long straight runs.
+  for (const color of Object.values(chargeColors)) {
+    r.paint('arena:guide' + color, 288, 16, (c) => {
+      for (let x = 0; x < 288; x += 36) {
+        c.fillStyle = INK;
+        c.fillRect(x, 1, 24, 14);
+        c.fillStyle = color;
+        c.fillRect(x + 2, 4, 20, 8);
+      }
+    });
+  }
+  r.paint('arena:aim-tip', 72, 72, (c) => {
+    circle(c, 36, 36, 32, INK, WHITE, 4);
+  });
+  r.paint('arena:shock', 256, 256, (c) => {
+    c.translate(128, 128);
+    circle(c, 0, 0, 89, null, '#ff942c', 9);
+    circle(c, 0, 0, 86, null, '#fffbb4', 5);
+    for (let i = 0; i < 12; i++) {
+      const tip = i % 2 ? 109 : 127;
+      poly(c, [53,0,83,-9,tip,0,86,9], '#ffb82e');
+      poly(c, [53,0,83,-6,tip-4,0,85,4], WHITE);
+      c.rotate(TAU / 12);
+    }
+  });
   r.paint('arena:burst', 160, 160, (c) => {
     const points = [];
     for (let i = 0; i < 20; i++) {
@@ -370,18 +458,19 @@ export function prepareArt(r: Scene) {
     c.lineJoin = 'round';
     poly(c, [58,6,116,6,66,134,119,127,27,375,47,197,8,211], '#fff695', '#7132c8', 11);
   });
-  r.paint('arena:storm', 512, 512, (c: Brush) => {
-    c.fillStyle = ramp(c.createRadialGradient(256, 256, 178, 256, 256, 222), [
-      'rgba(255,106,68,0)',
-      'rgba(255,106,68,.09)',
-      'rgba(255,126,68,.45)',
-      'rgba(235,67,45,.26)',
-      'rgba(187,41,40,.2)',
-    ]);
-    c.fillRect(0, 0, 512, 512);
-    circle(c, 256, 256, 200, null, '#ff4966', 9);
-    for (let j = 0; j < 48; j++)
-      circle(c, 256, 256, 200, null, '#fff9c6', 5, (j * TAU) / 48, (j * TAU) / 48 + 0.09);
+  // Tapered skate tracks and little ice chips trail the actual slide direction.
+  r.paint('arena:skid', 192, 72, c => {
+    const line = ramp(c.createLinearGradient(0,0,188,0),
+      ['rgba(208,255,255,0)', '#bbfaff', '#ffffff']);
+    for (const y of [19, 53]) {
+      poly(c, [1,y,178,y-4,190,y,178,y+5], line);
+      poly(c, [64,y+3,185,y+6,180,y+9], '#159eca88');
+    }
+  });
+  r.paint('arena:chip', 32, 40, c => {
+    c.lineJoin = 'round';
+    poly(c, [3,24,14,3,29,14,22,36], '#d3fcff', '#4fb7f3', 3);
+    poly(c, [3,24,14,3,15,16], WHITE);
   });
   r.paint('arena:bagua', 256, 256, bagua);
   r.paint('arena:snow', 96, 96, snowflake);

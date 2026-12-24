@@ -78,6 +78,7 @@ async function run(touch) {
     }, seconds);
 
   try {
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
     await page.goto(origin + '/index.html');
     await page.waitForFunction(() => !!window.__fengshen);
     const boot = await page.evaluate(() => {
@@ -140,6 +141,10 @@ async function run(touch) {
     }
     await click('config');
     assert.equal((await snapshot()).sheet, 'settings');
+    await click('vibration');
+    assert.equal((await snapshot()).vibration, false);
+    await click('shake');
+    assert.equal((await snapshot()).reducedShake, true);
     await click('count2');
     await click('quick');
     if (touch) await click('left');
@@ -157,10 +162,19 @@ async function run(touch) {
     assert.equal(initial.players[0].char, touch ? 1 : 2);
     await click('pause');
     assert.equal((await snapshot()).state, 'paused');
+    await click('vibration');
+    await click('shake');
+    const feedback = await snapshot();
+    assert.equal(feedback.vibration, true);
+    assert.equal(feedback.reducedShake, false);
     if (touch) {
       await page.setViewportSize({ width: 844, height: 390 });
       await page.waitForFunction(() => !window.__fengshen.viewport().sideways);
     }
+    // Only explicit steps advance the quick duel during the gesture. On a
+    // busy software GPU an AI could otherwise win between touchEnd and pause.
+    await page.clock.pauseAt(new Date('2026-01-01T00:30:00Z'));
+    await step(0);
     await click('resume');
     const playing = await step(3.2);
     assert.equal(playing.state, 'playing');
@@ -185,6 +199,7 @@ async function run(touch) {
       await checkThrow(() => dispatch('touchEnd', []));
       await click('pause');
       assert.equal((await snapshot()).state, 'paused');
+      await step(0);
       await click('menu');
     } else {
       await page.keyboard.down('w');
@@ -212,12 +227,12 @@ async function run(touch) {
       await page.mouse.move(480, 242);
       const cast = await page.evaluate(() => {
         const game = window.__fengshen;
-        // 六位不同神将的动作时钟各自独立。
+        // 只允许读取当前视野内神将的动作时钟。
         game.start(6, 'standard', 3);
         const actors = game.rig().players;
         const heroes = game.snapshot().players;
         game.step(3.3);
-        // 倒计时结束后，远端两翼的角色仍需逐帧绘制。
+        // 远端两翼的角色不能从调试接口泄露位置或动作。
         const active = game.rig().players;
         const before = game.shaders().bolt;
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q' }));
@@ -226,18 +241,18 @@ async function run(touch) {
         return {
           passes: game.shaders().bolt - before,
           roster: heroes.map((p) => p.char),
-          idle: [actors[0], actors[4]],
-          animated: active.filter((p, i) => p.name !== actors[i].name || p.time !== actors[i].time).length,
+          idle: actors[0].name,
+          animated: active[0].name !== actors[0].name || active[0].time !== actors[0].time,
+          hidden: heroes.slice(1).every((p, i) => !('x' in p) && actors[i + 1] === null),
+          wing: active[4],
         };
       });
       assert.equal(cast.roster[0], 3);
       assert.equal(new Set(cast.roster).size, 6);
-      assert.equal(cast.animated, 6, '全图开战后应继续绘制六名神将');
-      assert.deepEqual(
-        cast.idle.map((p) => p.name),
-        ['idle', 'idle'],
-      );
-      assert.notEqual(cast.idle[0].time, cast.idle[1].time, '场上角色应保留独立动作时钟');
+      assert.equal(cast.idle, 'idle');
+      assert.ok(cast.animated, '本机角色应持续绘制');
+      assert.ok(cast.hidden);
+      assert.equal(cast.wing, null);
       assert.ok(cast.passes > 0, '雷震子神技应执行落雷滤镜');
     }
     const glError = await page.evaluate(() => {

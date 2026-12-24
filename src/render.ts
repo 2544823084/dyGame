@@ -83,6 +83,14 @@ export class Scene {
   top = 0;
   bottom = 0;
   actionsRight = 0;
+  // The interface is centered in a bounded design area. Terrain can extend
+  // through both margins to the full canvas, including on rotated phones.
+  get viewportWidth() {
+    return (this.sideways ? this.sh : this.sw) / this.scale;
+  }
+  get viewportHeight() {
+    return (this.sideways ? this.sw : this.sh) / this.scale;
+  }
   constructor() {
     p.configurePixi({ settings, ENV, INSTALLED, CanvasResource });
     this.measure = p.createCanvas(2, 2).getContext('2d')!;
@@ -316,13 +324,6 @@ export class Scene {
     );
   }
   end() {
-    // Hide the outer overscan of the animated splash on unusual aspect ratios.
-    if (this.offsetX > 0.1 || this.offsetY > 0.1) {
-      this.rect(-5000, -5000, 5000, 10900, '#173455');
-      this.rect(this.w, -5000, 5000, 10900, '#173455');
-      this.rect(0, -5000, this.w, 5000, '#173455');
-      this.rect(0, 900, this.w, 5000, '#173455');
-    }
     if (this.gpu) {
       for (let i = this.count; i < this.pool.length; i++) this.pool[i].visible = false;
       this.gpu.render(this.stage);

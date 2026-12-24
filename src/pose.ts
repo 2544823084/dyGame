@@ -1,3 +1,4 @@
+import { isIce } from './battlefield.js';
 import type { Game, Player } from './game.js';
 import type { Scene } from './render.js';
 import { Skeleton, type Model } from './skeleton.js';
@@ -30,7 +31,10 @@ export function combatCue(g: Game, p: Player): Cue {
   if (events[event] >= events.skill && elapsed(event) < animations[event].duration)
     return { name: event, time: elapsed(event) };
   if (elapsed('skill') < animations.skill.duration) return { name: 'skill', time: elapsed('skill') };
-  return { name: Math.hypot(p.vx, p.vy) > 0.8 ? 'run' : 'idle', time: g.globalT + 0.176 * p.id };
+  // Coasting after releasing the stick keeps both feet planted.
+  const coasting = !p.moveX && !p.moveY && isIce(g.map, p);
+  const running = !coasting && Math.hypot(p.vx, p.vy) > .8;
+  return { name: running ? 'run' : 'idle', time: g.globalT + .176 * p.id };
 }
 
 // Move the balance point out from the hand so the shorter heroes can see over their weapons.

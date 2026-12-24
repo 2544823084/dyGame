@@ -150,3 +150,99 @@ for (const [host, name] of [
     assert.equal(game.state, 'paused');
   });
 }
+
+function hostGlobal(t, name, value) {
+  const before = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { configurable: true, value });
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, name, before);
+    else delete globalThis[name];
+  });
+}
+
+for (const host of ['wx', 'tt']) {
+  test(host + ' 短振同步触发、合并重复事件，切后台和宿主失败时不中断操作', async (t) => {
+    const pulses = [];
+    const events = {};
+    let clock = 1000, queries = 0;
+    const api = {
+      createCanvas: () => ({
+        requestAnimationFrame(callback) { callback(987654321); },
+      }),
+      [host === 'wx' ? 'getDeviceInfo' : 'getSystemInfoSync']() {
+        queries++;
+        return { platform: 'android' };
+      },
+      vibrateShort({ type, fail }) {
+        pulses.push(type);
+        if (type === 'light') fail({ errMsg: 'unavailable' });
+        if (type === 'medium') return Promise.reject(Error('disabled'));
+        if (type === 'heavy') throw Error('blocked');
+      },
+      onHide: (fn) => { events.hide = fn; },
+      onShow: (fn) => { events.show = fn; },
+    };
+    hostGlobal(t, host, api);
+    const { platform: p } = await import('../src/platform.js?pulse=' + host);
+    t.mock.method(Date, 'now', () => clock);
+    p.listen({});
+    assert.deepEqual(pulses, []);
+    p.frame((time) => assert.equal(time, p.now(), '忽略宿主传入的异单位时间戳'));
+    p.haptic('light');
+    p.haptic('light');
+    p.haptic('medium');
+    p.haptic('light');
+    assert.deepEqual(pulses, ['light', 'medium']);
+    clock += 45;
+    p.haptic('light');
+    p.haptic('heavy');
+    p.haptic('stop');
+    events.hide();
+    p.haptic('heavy');
+    events.show();
+    p.haptic('light');
+    assert.deepEqual(pulses, ['light', 'medium', 'light', 'heavy', 'light']);
+    assert.equal(queries, 1);
+  });
+}
+
+test('手机网页只振动短脉冲，强档可抢占，取消不排队，拒绝和缺失接口均可继续操作', async (t) => {
+  const pulses = [];
+  hostGlobal(t, 'document', { querySelector: () => ({}) });
+  hostGlobal(t, 'matchMedia', () => ({ matches: true }));
+  hostGlobal(t, 'navigator', {
+    vibrate(duration) { pulses.push(duration); return true; },
+  });
+  const { platform: p } = await import('../src/platform.js?pulse=web');
+  t.mock.method(performance, 'now', () => 10);
+  p.haptic('light');
+  p.haptic('medium');
+  p.haptic('heavy');
+  p.haptic('medium');
+  p.haptic('stop');
+  p.haptic('stop');
+  p.haptic('light');
+  assert.deepEqual(pulses, [14, 26, 44, 0, 14]);
+  navigator.vibrate = () => { throw Error('blocked'); };
+  p.haptic('stop');
+  p.haptic('heavy');
+  delete navigator.vibrate;
+  p.haptic('medium');
+});
+
+test('桌面网页和小游戏桌面宿主不调用振动接口', async (t) => {
+  const pulses = [];
+  hostGlobal(t, 'document', { querySelector: () => ({}) });
+  hostGlobal(t, 'matchMedia', () => ({ matches: false }));
+  hostGlobal(t, 'navigator', { vibrate: (ms) => pulses.push(ms) });
+  const web = await import('../src/platform.js?pulse=desktop');
+  web.platform.haptic('heavy');
+  hostGlobal(t, 'wx', {
+    createCanvas: () => ({}),
+    getDeviceInfo: () => ({ platform: 'windows' }),
+    vibrateShort: (options) => pulses.push(options),
+  });
+  const desktop = await import('../src/platform.js?pulse=windows');
+  desktop.platform.haptic('heavy');
+  assert.deepEqual(pulses, []);
+});

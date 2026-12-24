@@ -1,6 +1,7 @@
 /** 单局逻辑的宿主接口。无声、无持久化时仍可独立运行。 */
 export interface GameOptions {
   sound?: (name: string) => void;
+  haptic?: (strength: 'light' | 'medium' | 'heavy' | 'stop') => void;
   load?: (key: string) => string | null | undefined;
   save?: (key: string, value: string) => void;
   random?: () => number;
@@ -13,11 +14,24 @@ export interface Point {
   y: number;
 }
 
+/** 仅出手点与去程方向。owner 是本次出手者，弹反后可以与神兵原主不同。 */
+export interface ThrowAlert extends Point {
+  owner: number;
+  dx: number;
+  dy: number;
+  life: number;
+}
+
 export interface Wall extends Point {
   w: number;
   h: number;
-  /** 可反弹面的水平法向量。普通墙面省略。 */
-  gold?: -1 | 1;
+  /** 金墙的两条长边反弹，深色端头和普通掩体截停神兵。 */
+  gold?: boolean;
+}
+
+export interface AimPoint extends Point {
+  bounce?: true;
+  moving?: true;
 }
 
 export interface Collision {
@@ -91,6 +105,7 @@ export interface Player extends Point {
   name: string;
   stats: MatchStats;
   events: EventTimes;
+  release?: { angle: number; full: boolean };
   hp: number;
   maxHp: number;
   alive: boolean;
@@ -98,10 +113,18 @@ export interface Player extends Point {
   py: number;
   vx: number;
   vy: number;
+  /** 步行惯性只继承正常跑动，不包括闪避、击退、技能位移。 */
+  walkVX: number;
+  walkVY: number;
   moveX: number;
   moveY: number;
   angle: number;
   manualAim: number;
+  /** Locked until leaving the exit circle, even if the cooldown has elapsed. */
+  portalLock: number | null;
+  portalCd: number;
+  portalFlash: number;
+  portalPair: 0 | 1;
   action: MeleeAction | DodgeAction | null;
   charge: Charge | null;
   meleeCd: number;
@@ -123,19 +146,22 @@ export interface Player extends Point {
   outside: number;
   artifact: Artifact['type'] | null;
   hurt: number;
+  hitAngle: number;
+  hitPower: number;
   lastHitBy: number | null;
   deathCause: string;
   aiThink: number;
   aiCharge: number;
   aiStrafe: number;
-  aiMoveT: number;
-  aiRoute: Point[];
+  aiMemory: (Point & { until: number }) | null;
+  aiWaypoint: number;
+  lastContact: number;
   revealUntil: number;
   windUntil: number;
 }
 
 export type WeaponState =
-  'held' | 'melee' | 'out' | 'return' | 'knocked' | 'dropped' | 'detained' | 'destroyed';
+  'held' | 'melee' | 'out' | 'parked' | 'return' | 'knocked' | 'dropped' | 'detained' | 'destroyed';
 
 interface Projectile extends Point {
   owner: number;
@@ -253,6 +279,7 @@ export interface LookPointer extends Point {
   id: number;
 }
 export interface ChargePointer extends LookPointer {
+  /** 鼠标的 x、y 是相对角色的世界偏移，随动镜头移动时不变。 */
   mouse: boolean;
 }
 export interface SkillPointer {

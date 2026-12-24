@@ -6,46 +6,14 @@ import type { Glyph, BadgeStyle } from './ornament.js';
 import { badge, glyph, gold, ivory, jade, panel, ink } from './ornament.js';
 import { controls } from './input.js';
 import { arenaProjection } from './projection.js';
+import { signals } from './signals.js';
+import { inSight } from './vision.js';
+import { chargeMeter } from './arena-art.js';
+
 const outline = { stroke: ink, weight: 'bold' } as const;
 const left = { align: 'left', weight: 'bold' } as const;
 function guidance(r: Scene, g: Game, p: Player) {
   const { z, zy, X, Y } = arenaProjection(r, g);
-  if (p.charge) {
-    const path = g.aimPath(p),
-      q = g.chargeInfo(p.charge.t);
-    const color = p.charge.cancel
-      ? '#ff7662'
-      : q.full
-        ? '#fff26c'
-        : p.charge.t < 0.2
-          ? '#adbec3'
-          : '#fff5cd';
-    let remaining = 9 - ((g.globalT * 63) % 18);
-    for (let j = 1; j < path.length; j++) {
-      const a = path[j - 1],
-        b = path[j],
-        dx = X(b.x) - X(a.x),
-        dy = Y(b.y) - Y(a.y);
-      const d = Math.hypot(dx, dy);
-      for (; remaining < d; remaining += 18) {
-        const start = Math.max(remaining, 0),
-          end = Math.min(remaining + 11, d);
-        if (end <= start) continue;
-        const x = X(a.x) + (dx * start) / d, y = Y(a.y) + (dy * start) / d;
-        const tx = X(a.x) + (dx * end) / d, ty = Y(a.y) + (dy * end) / d;
-        r.line(x, y, tx, ty, 6, ink, 0.84);
-        r.line(x, y, tx, ty, 3, color);
-      }
-      remaining -= d;
-      if (remaining > 7) remaining -= 18;
-    }
-    const end = path[path.length - 1],
-      near = path[path.length - 2];
-    glyph(r, 'arrow', X(end.x), Y(end.y), 28, {
-      rotation: Math.atan2(Y(end.y) - Y(near.y), X(end.x) - X(near.x)),
-    });
-    if (q.full) r.image('halo', X(end.x), Y(end.y), 56, 56, { add: true });
-  }
   if (p.char === 3 && p.id === 0 && g.skillPointer) {
     const mark = g.thunderTarget(p, g.skillPointer.target);
     const diameter = 2 * mark.r * 1.06;
@@ -54,7 +22,7 @@ function guidance(r: Scene, g: Game, p: Player) {
     });
   }
   for (const w of g.weapons) {
-    if (!['out', 'return'].includes(w.state) || g.attacker(w) === p.id) continue;
+    if (!inSight(p, w, g.map) || !['out', 'return'].includes(w.state) || g.attacker(w) === p.id) continue;
     const s = w.speed * (p.char === 2 ? 0.55 : 0.35);
     if (
       g.dist(p, w) < s &&
@@ -62,31 +30,35 @@ function guidance(r: Scene, g: Game, p: Player) {
       g.segmentPoint(w.x, w.y, w.x + w.dx * s, w.y + w.dy * s, p.x, p.y).d < 1
     ) {
       const a = Math.atan2(Y(w.y) - Y(p.y), X(w.x) - X(p.x));
-      const x = X(p.x) + 49 * Math.cos(a),
-        y = Y(p.y) + 49 * Math.sin(a);
+      // Keep the warning clear of the larger doll, including the health
+      // bar directly above it. The tip always faces the incoming projectile.
+      const d = Math.sin(a) < -.85 ? 152 : 104;
+      const x = X(p.x) + d * Math.cos(a), y = Y(p.y) + d * Math.sin(a);
       glyph(r, 'arrow', x, y, 28, { rotation: a, tint: 0xff6633 });
-      r.text('来袭', x, y + 18, 19, '#ff876c', outline);
+      r.text('来袭', x, y + (Math.sin(a) < -.25 ? -19 : 19), 19, '#ff876c', outline);
     }
   }
 }
-function weaponStatus(p: Player, w: Weapon) {
+function weaponStatus(g: Game, p: Player, w: Weapon) {
   if (p.charge)
     return p.charge.cancel
       ? '松开取消'
-      : p.charge.t > 2.3
+      : p.charge.t > g.C.fullEnd
         ? '蓄力衰减'
-        : p.charge.t >= 1.5
+        : p.charge.t >= g.C.fullCharge
           ? '满蓄力 · 松开投出'
           : '蓄力中';
   if (w.rally && w.state === 'out') return '弹反中';
+  if (w.state === 'out' && w.bounces) return '反弹 ×' + w.bounces;
   if (w.state === 'detained') return '被扣押 ' + Math.max(0, w.detainT).toFixed(1) + ' 秒';
   return (
     {
       held: '在手',
-      out: '已投出',
-      return: '回程',
-      knocked: '击落',
-      dropped: '落地',
+      out: '飞行中',
+      parked: '待召回',
+      return: '回程中',
+      knocked: '被击落',
+      dropped: '需拾取',
       destroyed: '消散',
       melee: '挥击',
     }[w.state] || '在手'
@@ -127,10 +99,23 @@ function bar(r: Scene, g: Game, p: Player) {
   for (let i = 0; i < p.maxHp; i++) {
     r.image('hud:heart' + (i < p.hp), x + 114 + i * 34, y + 45, 31, 31);
   }
-  const status = weaponStatus(p, w);
-  const label = p.charge || w.state === 'detained' ? status : ch.weapon + ' · ' + status;
-  r.text(label, x + 100, y + 70, 19, p.charge ? gold : jade, {
-    ...left, maxWidth: 177,
+  const status = weaponStatus(g, p, w);
+  let label = p.charge || w.state === 'detained' ? status : ch.weapon + ' · ' + status;
+  // Only a parked weapon has a fixed, known landing spot. In particular,
+  // never point to a disarmed weapon that a hidden fighter could be carrying.
+  let room = 177;
+  if (p.id === 0 && p.alive && w.state === 'parked' && g.canRecall(w)) {
+    const v = arenaProjection(r, g), wx = v.X(w.x), wy = v.Y(w.y);
+    const behindClock = wy < r.top + 106 && Math.abs(wx - (r.left + r.right) / 2) < 220;
+    if (behindClock || wx < r.left || wx > r.right || wy < r.top || wy > r.bottom) {
+      const rotation = Math.atan2(wy - v.Y(p.y), wx - v.X(p.x));
+      glyph(r, 'arrow', x + 260, y + 70, 26, { rotation, tint: 0x58ffdc });
+      label = status + ' · ' + Math.round(g.dist(p, w)) + ' 米';
+      room = 140;
+    }
+  }
+  r.text(label, x + 100, y + 70, 19, p.charge ? chargeMeter(g, p.charge).color : jade, {
+    ...left, maxWidth: room,
   });
   const cx = (r.left + r.right) / 2, zone = g.zone;
   if (!zone) return;
@@ -145,10 +130,19 @@ function bar(r: Scene, g: Game, p: Player) {
   const ty = y + 82;
   const shrinking = zone.shrinking || delta <= 10;
   if (shrinking) {
-    const alert = zone.shrinking
-      ? '决战圈 ' + Math.ceil(zone.radius) + ' 米'
-      : delta + ' 秒后缩圈';
-    r.text(alert, message ? cx - 155 : cx, ty, 22, '#ffc389', outline);
+    const outside = zone.shrinking ? Math.ceil(Math.hypot(p.x, p.y) - zone.radius) : 0;
+    const ax = message ? cx - 155 : cx;
+    if (outside > 0) {
+      const v = arenaProjection(r, g);
+      const rotation = Math.atan2(v.Y(0) - v.Y(p.y), v.X(0) - v.X(p.x));
+      glyph(r, 'arrow', ax - 77, ty, 30, { rotation, tint: 0xffcb51 });
+      r.text('回圈 ' + outside + ' 米', ax, ty, 22, gold, outline);
+    } else {
+      const alert = zone.shrinking
+        ? '决战圈 ' + Math.ceil(zone.radius) + ' 米'
+        : delta + ' 秒后缩圈';
+      r.text(alert, ax, ty, 22, '#ffc389', outline);
+    }
   }
   if (message) {
     r.text(message.s, shrinking ? cx + 70 : cx, ty, 22, message.color, {
@@ -157,14 +151,62 @@ function bar(r: Scene, g: Game, p: Player) {
     });
   }
   if (message || shrinking) return;
-  if (g.players[0].alive && g.state === 'playing' && g.roundT < 14 && g.tutorialStep < 3) {
-    const tips = r.touch
-      ? ['摇杆移动，拖动空白处转向', '按住投掷，拖动瞄准，松开出手', '侧移后点召回，回程也能伤敌']
-      : ['WASD 移动，鼠标瞄准', '按住鼠标左键蓄力，松开投掷', '侧移后再点左键，召回也能伤敌'];
-    r.text(tips[g.tutorialStep], cx, ty, 22, ivory, outline);
-  } else {
-    r.text('晴浪三岛', cx, ty, 22, ivory, outline);
+  let tip = '晴浪三岛';
+  if (p.id === 0 && p.alive && g.state === 'playing') {
+    const learning = g.roundT < 14 && g.tutorialStep < 3;
+    if (w.state === 'dropped' || w.state === 'knocked') {
+      tip = r.touch ? '神兵被击落，靠近后点「拾取」' : '神兵被击落，靠近后按 E 拾取';
+    } else if (g.canRecall(w) && (learning || w.state === 'parked')) {
+      tip = w.state === 'out' ? '再按一次召回，回程也能伤敌' : r.touch ? '沿青色箭头对准敌人，点「召回」' : '沿青色箭头对准敌人，左键、右键或 K 召回';
+    } else if (learning && p.charge && !p.charge.cancel) {
+      tip = `按住 ${g.C.fullCharge}～${g.C.fullEnd} 秒满蓄，松开投出`;
+    } else if (learning && w.state === 'held' && !p.charge) {
+      tip = g.tutorialStep === 0
+        ? r.touch ? '摇杆移动，拖动空白处转向' : 'WASD 移动，鼠标瞄准'
+        : r.touch ? '轻点即投，按住拖动瞄准' : '轻点左键或 K 即投，按住蓄力';
+    }
   }
+  r.text(tip, cx, ty, 22, ivory, outline);
+}
+// Reuse one track and one marker at every charge level. Only the arc's
+// endpoints change; its short strokes share the renderer's white texture.
+function chargeArc(r: Scene, b: Control, meter: ReturnType<typeof chargeMeter>) {
+  const { x, y } = b;
+  const radius = b.r + 4, diameter = radius * 2.2;
+  r.paint('hud:charge-track', 220, 220, c => {
+    c.beginPath();
+    c.arc(110, 110, 100, 0, Math.PI * 2);
+    c.strokeStyle = ink;
+    c.lineWidth = 16;
+    c.stroke();
+    c.strokeStyle = '#427094';
+    c.lineWidth = 8;
+    c.stroke();
+  });
+  r.paint('hud:charge-tip', 32, 32, c => {
+    c.beginPath();
+    c.arc(16, 16, 13, 0, Math.PI * 2);
+    c.fillStyle = ivory;
+    c.fill();
+    c.strokeStyle = ink;
+    c.lineWidth = 4;
+    c.stroke();
+  });
+  r.image('hud:charge-track', x, y, diameter, diameter);
+  let ax = x, ay = y - radius;
+  const segments = 32;
+  for (let i = 1; i <= Math.ceil(meter.amount * segments); i++) {
+    const angle = Math.min(i / segments, meter.amount) * Math.PI * 2;
+    const bx = x + Math.sin(angle) * radius, by = y - Math.cos(angle) * radius;
+    // A one-pixel overlap keeps joins closed at small device resolutions.
+    const d = Math.hypot(bx - ax, by - ay);
+    if (d > .01) r.line(ax, ay, bx + (bx - ax) / d, by + (by - ay) / d,
+      8 + 3 * meter.pulse, meter.color);
+    ax = bx;
+    ay = by;
+  }
+  const tip = 16 + 7 * meter.pulse;
+  r.image('hud:charge-tip', ax, ay, tip, tip);
 }
 function touchHud(r: Scene, g: Game, p: Player, L: Layout) {
   const w = g.ownW(p);
@@ -195,14 +237,19 @@ function touchHud(r: Scene, g: Game, p: Player, L: Layout) {
   }
   const travel = j.r * 0.55;
   badge(r, j.x + g.joy.dx * travel, j.y + g.joy.dy * travel, 90, 'aqua', false, 0.86);
-  const out = w.state === 'out';
+  const recall = g.canRecall(w);
+  const meter = p.charge && chargeMeter(g, p.charge);
+  const action = recall ? '召回' : p.charge?.cancel ? '取消' : meter?.full ? '松手！'
+    : w.state === 'detained' ? '被扣押'
+    : meter?.fading ? '衰减' : meter ? '蓄力' : w.state === 'held' ? '投掷' : weaponStatus(g, p, w);
   roundBtn(
     L.main,
-    out ? 'return' : 'throw',
-    out ? '召回' : p.charge ? '蓄力' : w.state === 'held' ? '投掷' : weaponStatus(p, w),
+    recall ? 'return' : w.state === 'held' ? 'throw' : '',
+    action,
     0,
-    out ? 'aqua' : 'red',
+    recall || meter?.full ? 'aqua' : w.state === 'held' ? 'red' : 'nav',
   );
+  if (meter) chargeArc(r, L.main, meter);
   roundBtn(L.melee, 'melee', g.isArmed(p) ? '挥击' : '拳击', p.meleeCd);
   roundBtn(L.skill, 'skill', '神技', p.skillCd, p.empowered ? 'red' : 'aqua');
   roundBtn(L.dodge, 'dodge', '闪避', p.dodgeCd);
@@ -212,9 +259,12 @@ function touchHud(r: Scene, g: Game, p: Player, L: Layout) {
 }
 function keysHud(r: Scene, g: Game, p: Player) {
   const w = g.ownW(p);
+  const recall = g.canRecall(w), enabled = recall || w.state === 'held';
+  const action = recall ? '召回' : p.charge ? '松开投出' : w.state === 'held' ? '轻点投掷'
+    : w.state === 'detained' ? '被扣押' : weaponStatus(g, p, w);
   const list: [string, string, number?][] = [
     ['WASD', '移动'],
-    ['左键 / K', w.state === 'out' ? '召回' : '蓄力投掷'],
+    [recall ? '左键/右键/K' : enabled ? '左键 / K' : '—', action],
     ['J', '挥击弹反', p.meleeCd],
     ['空格', '闪避', p.dodgeCd],
     ['Q', g.CHARS[p.char].skill, p.skillCd],
@@ -228,9 +278,9 @@ function keysHud(r: Scene, g: Game, p: Player) {
   let x = mid - half;
   panel(r, mid, y + 3, half * 2 + 36, 60, 'dark', 0.94);
   list.forEach(([key, label, cd = 0], i) => {
-    const w = [70, 80, 36, 57, 36, 36, 36][i];
-    const disabled = cd > 0 || (i === 5 && !g.getPickup(p)) || (i === 6 && !p.artifact);
-    panel(r, x + w / 2, y, w, 36, i === 1 ? 'active' : 'light', disabled ? 0.6 : 1);
+    const w = [70, recall ? 116 : 80, 36, 57, 36, 36, 36][i];
+    const disabled = cd > 0 || (i === 1 && !enabled) || (i === 5 && !g.getPickup(p)) || (i === 6 && !p.artifact);
+    panel(r, x + w / 2, y, w, 36, i === 1 && enabled ? 'active' : 'light', disabled ? 0.6 : 1);
     r.text(key, x + w / 2, y - 2, 18, ink, { weight: 'bold' });
     r.text(cd > 0 ? cd.toFixed(1) + ' 秒' : label, x + w + 8, y, 19, disabled ? '#bddeed' : ivory, left);
     x += widths[i];
@@ -244,6 +294,7 @@ export function hud(ui: Interface) {
     L = controls(r, g),
     touch = r.touch;
   if (g.state === 'playing') guidance(r, g, p);
+  signals(r, g, p, L);
   bar(r, g, p);
   const d = touch ? 76 : 56,
     right = r.actionsRight - 24 - d / 2,
@@ -254,14 +305,14 @@ export function hud(ui: Interface) {
   if (g.state === 'countdown') {
     const n = Math.max(1, Math.min(3, Math.ceil(g.roundEndT)));
     const u = g.roundEndT % 1,
-      y = arenaProjection(r, g).oy;
+      y = r.h / 2 - 164;
     const d = 92 + 32 * u ** 4;
     r.image('arena:burst', mid, y, d * 1.35, d * 1.35, { rotation: u * 0.46 });
     r.text(n, mid, y - 1, Math.round(d * 0.71), ivory, outline);
-    panel(r, mid, footer, 764, 54);
-    r.text('青阵加速', mid - 278, footer - 3, 24, jade, outline);
-    r.text('金墙反弹', mid - 120, footer - 3, 24, gold, outline);
-    r.text('人走桥上，神兵可飞越海面', mid + 160, footer - 3, 24, ivory, outline);
+    panel(r, mid, footer, 840, 54);
+    r.text(touch ? '轻点即投，拖动瞄准' : '轻点左键或 K 即投', mid - 268, footer - 3, 24, ivory, outline);
+    r.text('落地后须手动召回', mid, footer - 3, 24, gold, outline);
+    r.text('被击落须靠近拾取', mid + 268, footer - 3, 24, jade, outline);
   } else if (!h.alive) {
     r.image('strip', mid, footer, 1240, 54);
     r.text(g.deathReason() + '  ·  观战 ' + g.CHARS[p.char].name, mid - 190, footer, 23, ivory, {

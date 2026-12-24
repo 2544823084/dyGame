@@ -10,39 +10,19 @@ import { Interface } from './interface.js';
 import { bind, controls } from './input.js';
 import { hud } from './hud.js';
 
-async function boot() {
+function boot() {
   const r = new Scene(),
     g = createGame(platform),
     ui = new Interface(r, g);
-  // Load the same baked pages from disk or the offline HTML.
-  r.begin();
-  r.rect(0, 0, r.w, r.h, '#16bcca');
-  r.text('晴浪三岛', r.w / 2, 429, 46, '#fff7d0', { weight: 'bold', stroke: '#173455' });
-  r.text('准备登岛…', r.w / 2, 498, 24, '#ffffff');
-  r.end();
-  try {
-    await Promise.all([
-      r.load('dolls', 'heroes.png'),
-      r.load('legends', 'legends.png'),
-      r.load('lagoon', 'lagoon.jpg'),
-      r.load('lobby:beach', 'beach.jpg'),
-    ]);
-  } catch (error) {
-    r.begin();
-    r.text('场景加载失败，请检查资源包', r.w / 2, 445, 28);
-    r.end();
-    throw error;
-  }
+  // Portraits, terrain and interface art are drawn locally, with no image fetches.
   initMascots(r);
   initArt(r);
 
   let hidden = false,
-    last = platform.now(),
-    acc = 0;
+    last = platform.now();
   bind(ui, (hide) => {
     hidden = hide;
     last = platform.now();
-    acc = 0;
   });
   function draw(dt: number) {
     r.begin();
@@ -51,8 +31,9 @@ async function boot() {
     else {
       if (!ui.panoramicResult) drawArena(r, g);
       if (g.state === 'paused') ui.pause();
-      else if (g.state === 'roundover' || g.state === 'matchover') ui.result();
-      else hud(ui);
+      else if (g.state === 'roundover' || g.state === 'matchover') {
+        if (!g.clock.finish) ui.result();
+      } else hud(ui);
     }
     r.end();
   }
@@ -60,12 +41,7 @@ async function boot() {
     const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
     if (!hidden) {
-      if (g.hitPause > 0) g.hitPause -= dt;
-      else acc += dt;
-      while (acc >= 1 / 60) {
-        g.update(1 / 60);
-        acc -= 1 / 60;
-      }
+      g.frame(dt);
       draw(dt);
     }
     platform.frame(loop);
@@ -85,6 +61,9 @@ async function boot() {
       gameMode: g.gameMode,
       leftHand: g.leftHand,
       muted: g.muted,
+      vibration: g.vibration,
+      reducedShake: g.reducedShake,
+      timeScale: g.clock.speed,
       wins: g.wins,
     }),
     buttons: () => ui.buttons.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })),
@@ -110,4 +89,4 @@ async function boot() {
   Object.assign(globalThis, { __fengshen: api });
   platform.frame(loop);
 }
-boot().catch((error) => console.error(error));
+boot();
