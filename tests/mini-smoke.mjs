@@ -100,14 +100,14 @@ function nativeHost(name) {
   window.GameGlobal = { [name]: api };
 }
 
-// 隔离浏览器专有变量，保留宿主提供的计时器。
+// 隔离浏览器专有变量，保留宿主提供的计时器。抖音用例仅提供 GameGlobal。
 function wrap(code) {
   return `(function(globalThis, wx, tt, window, document, navigator, location,
       HTMLCanvasElement, HTMLImageElement, HTMLVideoElement, Image, Audio, OffscreenCanvas,
       WebGLRenderingContext, WebGL2RenderingContext, fetch, localStorage, matchMedia,
       createImageBitmap, performance, self, screen, addEventListener, removeEventListener){
     ${code}
-  })(GameGlobal,GameGlobal.wx,GameGlobal.tt);`;
+  })(GameGlobal.tt ? undefined : GameGlobal,GameGlobal.wx,GameGlobal.tt);`;
 }
 
 const browser = await chromium.launch({
@@ -151,6 +151,7 @@ async function run(target) {
   try {
     await page.goto('http://mini.test/');
     await page.waitForFunction(() => !!GameGlobal.__fengshen, null, { timeout: 15000 });
+    assert.equal(await page.evaluate(() => GameGlobal.__fengshen.platform), name === 'tt' ? 'douyin' : 'wechat');
     assert.equal(await page.evaluate(() => GameGlobal.__fengshen.renderer), 'webgl');
     await page.waitForFunction(() => host.frames >= 2);
     assert.equal(await page.evaluate(() => GameGlobal.__fengshen.snapshot().state), 'menu');

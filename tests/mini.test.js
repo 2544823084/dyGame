@@ -13,7 +13,9 @@ for (const [host, name] of [
         await readFile(new URL('../platforms/' + name + '/' + filename, import.meta.url), 'utf8'),
       );
     assert.equal((await config('game.json')).deviceOrientation, 'landscape');
-    assert.equal((await config('project.config.json')).compileType, 'game');
+    const project = await config('project.config.json');
+    if (host === 'tt') assert.equal(project.douyinProjectType, 'native');
+    else assert.equal(project.compileType, 'game');
     const canvases = [];
     const events = {};
     const store = new Map();

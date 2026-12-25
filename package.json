@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node tools/build.mjs",
+    "build:douyin": "node tools/build.mjs --douyin",
     "dev": "node tools/build.mjs --serve",
     "test": "node --import tsx --test tests/*.test.js",
     "test:mini": "node tests/mini-smoke.mjs dist/wechat dist/douyin",

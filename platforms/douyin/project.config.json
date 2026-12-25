@@ -1,8 +1,9 @@
 {
-  "projectname": "yizhi-fengshen",
+  "projectname": "一掷封神",
   "appid": "",
-  "compileType": "game",
+  "douyinProjectType": "native",
   "setting": {
+    "autoCompile": true,
     "es6": false,
     "minified": false,
     "urlCheck": true
