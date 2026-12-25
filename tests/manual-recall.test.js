@@ -51,13 +51,13 @@ test('停驻没有超时，走过、拾取和恢复游戏都不能自动接回�
 test('故意投偏后横移，预览随站位变化，回程命中且不泄露路径给对手', () => {
   const { g, p, q, w, pulses } = practice();
   Object.assign(p, { x: -12, y: -3 });
-  Object.assign(q, { x: .5, y: 2.31 });
+  Object.assign(q, { x: .5, y: 4.62 });
   g.launch(p, 0, g.C.fullCharge);
   g.step(1.1);
   assert.equal(q.hp, q.maxHp);
   assert.equal(w.state, 'parked');
   const first = g.recallPath(w);
-  assert.ok(Math.abs(w.x - 16) < 1e-6);
+  assert.ok(Math.abs(w.x - (p.x + g.C.fullThrowRange)) < 1e-6);
   assert.deepEqual(first, [{ x: w.x, y: -3 }, { x: -12, y: -3 }]);
   g.keys.s = true;
   g.step(1);
@@ -65,7 +65,7 @@ test('故意投偏后横移，预览随站位变化，回程命中且不泄露�
   const path = g.recallPath(w);
   assert.equal(path[0].y, first[0].y);
   assert.equal(path.at(-1).y, p.y);
-  assert.ok(Math.abs(p.y - 6.6) < 1e-6);
+  assert.ok(Math.abs(p.y - (-3 + g.C.unarmedSpeed)) < 1e-6);
   g.observerId = q.id;
   assert.deepEqual(g.recallPath(w), []);
   assert.deepEqual(g.snapshot().weapons[p.id], { owner: p.id });

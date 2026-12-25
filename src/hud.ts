@@ -4,10 +4,10 @@ import type { Interface } from './interface.js';
 import type { Layout, Control } from './input.js';
 import type { Glyph, BadgeStyle } from './ornament.js';
 import { badge, glyph, gold, ivory, jade, panel, ink } from './ornament.js';
-import { controls } from './input.js';
+import { controls, joyTravel } from './input.js';
 import { arenaProjection } from './projection.js';
 import { signals } from './signals.js';
-import { inSight } from './vision.js';
+import { inSight, SIGHT_RADIUS } from './vision.js';
 import { chargeMeter } from './arena-art.js';
 
 const outline = { stroke: ink, weight: 'bold' } as const;
@@ -23,7 +23,8 @@ function guidance(r: Scene, g: Game, p: Player) {
   }
   for (const w of g.weapons) {
     if (!inSight(p, w, g.map) || !['out', 'return'].includes(w.state) || g.attacker(w) === p.id) continue;
-    const s = w.speed * (p.char === 2 ? 0.55 : 0.35);
+    // Reserve the outer edge of sight for the early-warning passive even at full charge.
+    const s = p.char === 2 ? w.speed * .55 : Math.min(w.speed * .35, SIGHT_RADIUS * .85);
     if (
       g.dist(p, w) < s &&
       g.clearLine(w.x, w.y, p.x, p.y) &&
@@ -208,6 +209,58 @@ function chargeArc(r: Scene, b: Control, meter: ReturnType<typeof chargeMeter>) 
   const tip = 16 + 7 * meter.pulse;
   r.image('hud:charge-tip', ax, ay, tip, tip);
 }
+function drawJoystick(r: Scene, g: Game, j: Control) {
+  const { x, y } = j, d = j.r * 2;
+  const { dx, dy, id } = g.joy;
+  r.paint('hud:stick-base', 288, 288, c => {
+    c.translate(144, 144);
+    c.beginPath();
+    c.arc(0, 0, 137, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(13,48,82,.59)';
+    c.fill();
+    c.lineWidth = 9;
+    c.strokeStyle = ink;
+    c.stroke();
+    c.lineWidth = 4;
+    c.strokeStyle = '#94eeea';
+    c.stroke();
+    c.lineCap = c.lineJoin = 'round';
+    for (let i = 0; i < 8; i++) {
+      c.rotate(Math.PI / 4);
+      c.beginPath();
+      if (i % 2) {
+        c.moveTo(97, -15);
+        c.lineTo(112, 0);
+        c.lineTo(97, 15);
+      } else {
+        c.moveTo(106, 0);
+        c.lineTo(115, 0);
+      }
+      c.lineWidth = i % 2 ? 8 : 5;
+      c.strokeStyle = i % 2 ? ivory : '#94eeea';
+      c.stroke();
+    }
+  });
+  r.image('hud:stick-base', x, y, d, d, { alpha: id === null ? .72 : 1 });
+  if (dx || dy) {
+    r.paint('hud:stick-heading', 288, 288, c => {
+      c.translate(144, 144);
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.arc(0, 0, 137, -.45, .45);
+      c.fillStyle = 'rgba(71,255,232,.42)';
+      c.fill();
+      c.beginPath();
+      c.arc(0, 0, 137, -.4, .4);
+      c.lineWidth = 11;
+      c.lineCap = 'round';
+      c.strokeStyle = gold;
+      c.stroke();
+    });
+    r.image('hud:stick-heading', x, y, d, d, { rotation: Math.atan2(dy, dx) });
+  }
+  badge(r, x + dx * joyTravel, y + dy * joyTravel, j.r * .87, 'aqua', false, id === null ? .84 : 1);
+}
 function touchHud(r: Scene, g: Game, p: Player, L: Layout) {
   const w = g.ownW(p);
   function roundBtn(
@@ -219,24 +272,14 @@ function touchHud(r: Scene, g: Game, p: Player, L: Layout) {
     diam = b.r * 2,
   ) {
     badge(r, b.x, b.y, diam, style, false, cd > 0 ? 0.64 : 0.84);
-    if (icon && cd <= 0) glyph(r, icon, b.x, b.y - diam * 0.095, diam * 0.45);
+    if (icon && cd <= 0) glyph(r, icon, b.x, b.y - diam * .135, diam * .41);
     if (cd > 0) r.text(cd.toFixed(1), b.x, b.y - 16, 32, gold, outline);
-    r.text(label, b.x, b.y + (icon ? diam * 0.177 : 0), diam > 150 ? 31 : 23, ivory, {
+    r.text(label, b.x, b.y + (icon ? diam * 0.177 : 0), diam > 170 ? 36 : 28, ivory, {
       ...outline,
       maxWidth: diam * 0.78,
     });
   }
-  const j = L.joy;
-  badge(r, j.x, j.y, j.r * 2, 'nav', false, 0.46);
-  const radius = j.r * 0.7;
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    glyph(r, 'arrow', j.x + Math.cos(a) * radius, j.y + Math.sin(a) * radius, 35, {
-      rotation: a, alpha: 0.65,
-    });
-  }
-  const travel = j.r * 0.55;
-  badge(r, j.x + g.joy.dx * travel, j.y + g.joy.dy * travel, 90, 'aqua', false, 0.86);
+  drawJoystick(r, g, L.joy);
   const recall = g.canRecall(w);
   const meter = p.charge && chargeMeter(g, p.charge);
   const action = recall ? '召回' : p.charge?.cancel ? '取消' : meter?.full ? '松手！'
@@ -296,11 +339,11 @@ export function hud(ui: Interface) {
   if (g.state === 'playing') guidance(r, g, p);
   signals(r, g, p, L);
   bar(r, g, p);
-  const d = touch ? 76 : 56,
+  const d = touch ? 96 : 56,
     right = r.actionsRight - 24 - d / 2,
     y = r.top + 23 + d / 2;
   ui.icon('pause', 'pause', right, y, d, () => g.pauseGame());
-  ui.icon('mute', g.muted ? 'mute' : 'sound', right - d - 15, y, d, () => ui.mute());
+  ui.icon('mute', g.muted ? 'mute' : 'sound', right - d - (touch ? 26 : 15), y, d, () => ui.mute());
   const footer = r.bottom - (touch ? 27 : 45);
   if (g.state === 'countdown') {
     const n = Math.max(1, Math.min(3, Math.ceil(g.roundEndT)));
@@ -314,13 +357,14 @@ export function hud(ui: Interface) {
     r.text('落地后须手动召回', mid, footer - 3, 24, gold, outline);
     r.text('被击落须靠近拾取', mid + 268, footer - 3, 24, jade, outline);
   } else if (!h.alive) {
-    r.image('strip', mid, footer, 1240, 54);
-    r.text(g.deathReason() + '  ·  观战 ' + g.CHARS[p.char].name, mid - 190, footer, 23, ivory, {
+    const rowY = r.bottom - (touch ? 57 : 45);
+    r.image('strip', mid, rowY, Math.min(r.right - r.left, 1240), touch ? 108 : 54);
+    r.text(g.deathReason() + '  ·  观战 ' + g.CHARS[p.char].name, mid - 228, rowY, 23, ivory, {
       ...outline,
       maxWidth: 510,
     });
-    ui.button('observer', '切换观战', mid + 170, footer, 168, () => ui.spectator(), false, 52);
-    ui.button('restart', '重新挑战', mid + 350, footer, 168, () => ui.start(), true, 52);
+    ui.button('observer', '切换观战', mid + 144, rowY, 194, () => ui.spectator(), false, touch ? 88 : 52);
+    ui.button('restart', '重新挑战', mid + 368, rowY, 194, () => ui.start(), true, touch ? 88 : 52);
   }
   if (h.alive && g.state === 'playing') {
     if (touch) touchHud(r, g, h, L);

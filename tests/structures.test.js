@@ -163,7 +163,7 @@ test('同一斜投，移动墙未到位时飞出空隙，到位后与固定墙�
       assert.equal(path.length, 4);
       assert.ok(path[1].moving && path[2].bounce && !path[2].moving);
       m.g.step(.7);
-      close(m.w.speed, 34 * .9 ** 2);
+      close(m.w.speed, m.g.C.fullThrowSpeed * m.g.C.reflectionSpeed ** 2);
     } else assert.equal(path.length, 2);
     checkEnd(m, path);
     assert.equal(m.q.hp, time === 2.4 ? 2 : 5);
@@ -189,7 +189,8 @@ test('移动墙驶入、折返后的预判与真实弹道一致', () => {
 });
 
 test('满蓄力绕过掩体后手动召回，去程 3 点和回程 1 点分开计伤', () => {
-  const m = match(4);
+  // On the larger map the return path takes the same side of the divider.
+  const m = match(4, 6);
   checkEnd(m, shoot(m, cross(m)));
   assert.equal(m.q.hp, 2);
   m.g.primaryDown(m.p);
@@ -231,7 +232,7 @@ test('回收时移动墙追上神兵，神兵沿墙绕过，暂停期间机关�
   Object.assign(p, {x: wall.x + .35, y: wall.y + wall.h / 2});
   g.launch(p, 0, 1.5);
   g.keys.a = true;
-  g.step(53 * tick);
+  g.step(40 * tick);
   g.keys.a = false;
   assert.ok(w.x > wall.x + wall.w && p.x < wall.x);
   g.startReturn(w, true);
@@ -255,5 +256,5 @@ test('从移动墙边沿向外投出，墙先离开再折返，仍可用端头�
   const path = shoot(m, Math.PI / 2);
   checkEnd(m, path);
   assert.equal(m.w.bounces, 0);
-  assert.ok(m.w.distance < 1);
+  assert.ok(m.w.distance < wall.h / 2 + m.g.C.weaponR);
 });

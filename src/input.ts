@@ -18,42 +18,43 @@ export function controls(r: Scene, g: Game) {
     y,
     r: radius,
   });
-  if (controlsBelow(r)) {
-    // Keep contextual items between the movement and combat clusters.
-    // Pickup and cancel are mutually exclusive during a throw.
-    const middle = (l + edge - 260) / 2;
-    const pick = spot(middle + 104, y - 71, 54);
-    return {
-      joy: spot(l + 128, y - 123, 99),
-      main: spot(edge - 127, y - 124, 85),
-      melee: spot(edge - 291, y - 181, 51),
-      dodge: spot(edge - 291, y - 58, 51),
-      skill: spot(edge - 426, y - 123, 60),
-      artifact: spot(middle, y - 184, 58),
-      drop: spot(middle - 104, y - 71, 58),
-      pick,
-      cancel: pick,
-    };
+  // Fan the three secondary actions around the throwing thumb. On tablets
+  // pull the fan lower and toward the edge to keep the middle clear.
+  const compact = controlsBelow(r);
+  const joy = compact ? spot(l + 166, y - 161, 122) : spot(l + 193, y - 183, 132);
+  const artifact = spot(l + 108, y - 449, 64);
+  const drop = r.touch
+    ? spot(l + 285, y - 449, 64)
+    : { x: r.actionsRight - 239, y: r.top + 62, r: 54 };
+  const origin = g.joy.origin;
+  if (origin) {
+    // Clamp only the drawing. A press near the bezel still starts at zero.
+    const fromEdge = g.leftHand ? edge - origin.x : origin.x - l;
+    const inset = Math.min(Math.max(fromEdge, joy.r), (edge - l) / 2 - joy.r - 84);
+    joy.x = g.leftHand ? edge - inset : l + inset;
+    const p = g.players[0];
+    const blocked = (p?.artifact && Math.abs(joy.x - artifact.x) < joy.r + artifact.r) ||
+      (p?.detain != null && Math.abs(joy.x - drop.x) < joy.r + drop.r);
+    const top = blocked ? artifact.y + artifact.r + 12 : r.top + 280;
+    joy.y = Math.min(y - joy.r, Math.max(top + joy.r, origin.y));
   }
-  // Wider screens have room for controls on either side of the sight ellipse.
-  const right = edge - 123;
+  // Pickup and cancel are mutually exclusive.
+  const pick = compact ? spot(edge - 469, y - 215, 61) : spot(edge - 499, y - 377, 65);
   return {
-    joy: spot(l + 123, y - 175, 107),
-    main: spot(right, y - 140, 84),
-    melee: spot(right + 60, y - 282, 51),
-    dodge: spot(right - 60, y - 282, 51),
-    skill: spot(right, y - 397, 58),
-    pick: spot(right, y - 531, 54),
-    artifact: spot(l + 123, y - 365, 60),
-    cancel: spot(right, y - 531, 54),
-    drop: r.touch
-      ? spot(l + 123, y - 515, 63)
-      : { x: r.actionsRight - 239, y: r.top + 62, r: 54 },
+    joy,
+    main: compact ? spot(edge - 130, y - 132, 96) : spot(edge - 165, y - 155, 102),
+    melee: compact ? spot(edge - 91, y - 323, 66) : spot(edge - 111, y - 363, 68),
+    dodge: compact ? spot(edge - 329, y - 94, 65) : spot(edge - 388, y - 103, 69),
+    skill: compact ? spot(edge - 271, y - 271, 71) : spot(edge - 323, y - 310, 76),
+    artifact, drop, pick, cancel: pick,
   };
 }
 const near = (p: Point, c: Control) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r + 8;
 const directionKeys = new Set(['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown']);
 const dragRadius = 15;
+// Movement needs a shorter, more sensitive stroke than aiming or casting.
+const joyDeadZone = 5;
+export const joyTravel = 52;
 function vector(p: Point, from: Point) {
   return { dx: p.x - from.x, dy: p.y - from.y };
 }
@@ -81,12 +82,17 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
     ui.pressed = null;
   }
   function joystick(p: Point, L: Layout) {
-    const { dx, dy } = vector(p, L.joy),
-      n = Math.hypot(dx, dy),
-      travel = L.joy.r * .76;
-    // Start from zero at the edge of the dead zone. Use one radial scale
-    // for both axes, so small diagonal inputs keep their heading.
-    const factor = n <= dragRadius ? 0 : Math.min(1, (n - dragRadius) / (travel - dragRadius)) / n;
+    const origin = g.joy.origin;
+    const { dx, dy } = vector(p, origin ?? L.joy);
+    const n = Math.hypot(dx, dy);
+    // Slide the centre with the thumb beyond full tilt so reversing direction
+    // takes the same distance even after a long swipe.
+    if (origin && n > joyTravel) {
+      origin.x = p.x - dx * joyTravel / n;
+      origin.y = p.y - dy * joyTravel / n;
+    }
+    const t = Math.min(1, Math.max(0, (n - joyDeadZone) / (joyTravel - joyDeadZone)));
+    const factor = n > joyDeadZone ? t * (1.6 - .6 * t) / n : 0;
     g.joy.dx = dx * factor;
     g.joy.dy = dy * factor;
     g.humanMovement();
@@ -168,8 +174,7 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
         return;
       }
       if (g.joy.id === id) {
-        g.joy.id = null;
-        g.joy.dx = g.joy.dy = 0;
+        g.releaseJoystick();
         if (active) g.humanMovement();
       }
       if (g.chargePointer?.id === id) {
@@ -217,12 +222,6 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
         return;
       }
       if (r.touch && !p.mouse) {
-        if (near(p, L.joy)) {
-          if (g.joy.id !== null) return;
-          g.joy.id = id;
-          joystick(p, L);
-          return;
-        }
         if (near(p, L.dodge)) return g.tryDodge(h);
         if (near(p, L.melee)) return g.tryMelee(h);
         if (near(p, L.skill)) {
@@ -251,6 +250,16 @@ export function bind(ui: Interface, lifecycle: (hidden: boolean) => void) {
         if (!h.charge && g.getPickup(h) && near(p, L.pick)) return g.tryPickup(h);
         if (h.artifact && near(p, L.artifact)) return g.tryArtifact(h);
         if (!near(p, L.main)) {
+          const follow = g.joystickMode === 'follow';
+          const inset = g.leftHand ? r.right - p.x : p.x - r.left;
+          const moveArea = inset <= (r.right - r.left) * .42 && p.y >= (r.top + r.bottom) / 2;
+          if (near(p, L.joy) || (follow && moveArea)) {
+            if (g.joy.id !== null) return;
+            g.joy.id = id;
+            g.joy.origin = follow ? { x: p.x, y: p.y } : null;
+            joystick(p, L);
+            return;
+          }
           if (!g.lookPointer) g.lookPointer = { id, x: p.x, y: p.y };
           return;
         }

@@ -270,8 +270,10 @@ export interface FeedItem {
   max: number;
 }
 
+export type JoystickMode = 'follow' | 'fixed';
 export interface Joystick {
   id: number | null;
+  origin: Point | null;
   dx: number;
   dy: number;
 }

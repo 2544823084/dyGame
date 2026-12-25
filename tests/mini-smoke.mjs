@@ -181,6 +181,8 @@ async function run(target) {
       const game = GameGlobal.__fengshen;
       const { offsetX, offsetY, scale } = game.viewport();
       const { joy, main } = game.controls();
+      // Start outside the resting ring in the Douyin host.
+      const origin = host.name === 'tt' ? { x: joy.x + 180, y: joy.y } : joy;
       const point = (identifier, pos, dy = 0) => ({
         identifier,
         [host.name === 'wx' ? 'clientX' : 'screenX']: pos.x * scale + offsetX,
@@ -189,13 +191,15 @@ async function run(target) {
       const pause = game.buttons().find((b) => b.id === 'pause');
       const y = game.snapshot().players[0].y;
       const beforeCharge = game.shaders().aura;
-      host.events.TouchStart({ changedTouches: [point(0, joy), point(2, main)] });
-      host.events.TouchMove({ changedTouches: [point(0, joy, -99), point(2, main, -86)] });
+      host.events.TouchStart({ changedTouches: [point(0, origin), point(2, main)] });
+      const anchored = Math.abs(game.controls().joy.x - origin.x) < .01;
+      host.events.TouchMove({ changedTouches: [point(0, origin, -99), point(2, main, -86)] });
       game.step(0.42);
       const chargePasses = game.shaders().aura - beforeCharge;
       const moved = game.snapshot().players[0];
       const chargePose = game.rig().players[0];
-      host.events.TouchEnd({ changedTouches: [point(0, joy, -99), point(2, main, -86)] });
+      host.events.TouchEnd({ changedTouches: [point(0, origin, -99), point(2, main, -86)] });
+      const centered = game.controls().joy.x === joy.x && game.controls().joy.y === joy.y;
       const out = game.snapshot().weapons[0].state;
       game.step(0.22);
       const throwPose = game.rig().players[0];
@@ -226,6 +230,7 @@ async function run(target) {
         return game.snapshot().players[0].cooldowns.skill;
       });
       return {
+        anchored, centered,
         cooldowns,
         dy: y - moved.y,
         charge: moved.charge,
@@ -240,6 +245,7 @@ async function run(target) {
         pauseRight: (pause.x + pause.w / 2) * scale + offsetX,
       };
     });
+    assert.ok(gesture.anchored && gesture.centered, '跟随摇杆应从指下起步，松手后归位');
     assert.ok(gesture.dy > 1 && gesture.charge >= 0.4);
     assert.ok(gesture.cooldowns.every(cd => cd > 0), '四位新神将均可触屏施法');
     assert.ok(gesture.pauseRight < 744, '暂停键应避开右上角胶囊');

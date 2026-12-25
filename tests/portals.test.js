@@ -18,8 +18,8 @@ function match(count = 2, hooks = {}) {
 
 // 两帧走过门槛，第一帧仍在门外。使用实际输入，保证传送点与触发半径对齐。
 function approach(p, gate) {
-  // 0.2 m takes two ticks even at the unarmed speed, or while charging.
-  p.x = gate.x - gate.r - .2;
+  // 0.25 m takes two ticks even at the unarmed speed, or while charging.
+  p.x = gate.x - gate.r - .25;
   p.y = gate.y;
 }
 function cross(g) {

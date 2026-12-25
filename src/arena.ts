@@ -597,7 +597,7 @@ function run(v: ArenaView, p: Player, x: number, y: number) {
   // Walk velocity excludes knockback, dodges and sudden displacements.
   const speed = hypot(p.walkVX, p.walkVY);
   if (speed <= 5.8) return;
-  const strength = limit((speed - 5.8) / 2.8);
+  const strength = limit((speed - 5.8) / (v.g.C.moveSpeed - 5.8));
   const a = atan2(p.walkVY * depth, p.walkVX), dx = cos(a), dy = sin(a);
   for (let i = 0; i < 2; i++) {
     const u = (v.t * 3.5 + p.id * .31 + i * .5) % 1;

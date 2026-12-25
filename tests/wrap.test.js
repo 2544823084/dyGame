@@ -84,7 +84,7 @@ test('斜跨四角的瞄准线保持连续，真实神兵只命中近端目标�
   p.charge.t = 1.5;
   const [start, end] = g.aimPath(p);
   assert.ok(end.x > X && end.y < -Y);
-  close(Math.hypot(end.x - start.x, end.y - start.y), 28);
+  close(Math.hypot(end.x - start.x, end.y - start.y), g.C.fullThrowRange);
   g.primaryUp(p);
   for (let i = 0; i < 100 && w.state === 'out'; i++) g.update(dt);
   assert.equal(w.state, 'parked');
@@ -215,7 +215,8 @@ test('分身、狐影和幻兵均能跨缝，照妖镜按环绕距离判定', ()
   g.trySkill(q);
   assert.ok(p.clones.some(c => c.y < 0));
   g.launch(p, 0, 1.5);
-  g.step(0.1);
+  // Sample after crossing the seam and before hitting the fox decoy.
+  g.step(3 / g.ownW(p).speed);
   assert.ok(g.phantoms.length === 2 && g.phantoms.every(s => s.x < 0));
   q.artifact = '照妖镜';
   g.tryArtifact(q);

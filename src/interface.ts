@@ -68,12 +68,12 @@ export class Interface {
     w: number,
     fn: Action,
     primary = false,
-    h = 66,
+    h = 86,
   ) {
     const hot = this.add(id, x, y, w, h, fn);
     const dy = this.pressed?.id === id ? 3 : hot ? -3 : 0;
     panel(this.r, x, y + dy, w, h, primary ? 'active' : hot ? 'dark' : 'light');
-    this.r.text(label, x, y + dy - 1, 27, hot && !primary ? ivory : ink, {
+    this.r.text(label, x, y + dy - 2, h >= 82 ? 32 : 27, hot && !primary ? ivory : ink, {
       ...centerTitle, maxWidth: w - 10,
     });
   }
@@ -138,32 +138,32 @@ export class Interface {
     const { r, g } = this;
     const c = g.CHARS[g.selected];
     const hasMore = g.CHARS.length > pageSize;
-    const infoX = hasMore ? mid - 227 : mid;
-    const hot = this.add('detail', infoX, y, 420, 78, () => this.open('detail'));
-    panel(r, infoX, y, 420, 78, hot ? 'active' : 'dark');
-    r.text(c.weapon + '  ·  ' + c.skill, infoX - 46, y - 3, 26, hot ? ink : ivory, {
-      ...bold, maxWidth: 271,
+    const infoX = hasMore ? mid - 292 : mid;
+    const hot = this.add('detail', infoX, y, 448, 96, () => this.open('detail'));
+    panel(r, infoX, y, 448, 96, hot ? 'active' : 'dark');
+    r.text(c.weapon + '  ·  ' + c.skill, infoX - 52, y - 3, 29, hot ? ink : ivory, {
+      ...bold, maxWidth: 295,
     });
-    r.text('图鉴  ›', infoX + 145, y - 3, 26, hot ? ink : gold, bold);
+    r.text('图鉴  ›', infoX + 151, y - 3, 29, hot ? ink : gold, bold);
     if (!hasMore) return;
 
     // Show the other group here. Each portrait picks that hero directly.
     const next = first + pageSize < g.CHARS.length ? first + pageSize : 0;
     const count = Math.min(pageSize, g.CHARS.length - next);
-    const swap = this.add('switchGroup', mid + 360, y, 140, 78, () => this.select(next));
-    panel(r, mid + 220, y, 420, 78, swap ? 'active' : 'light');
-    const step = 272 / count;
+    const swap = this.add('switchGroup', mid + 432, y, 168, 96, () => this.select(next));
+    panel(r, mid + 238, y, 556, 96, swap ? 'active' : 'light');
+    const step = 376 / count;
     for (let slot = 0; slot < count; slot++) {
       const id = next + slot;
-      const x = mid + 18 + (slot + .5) * step;
-      const focus = this.add('hero' + id, x, y, step, 78, () => this.select(id));
-      const size = focus ? 82 : 73;
+      const x = mid - 28 + (slot + .5) * step;
+      const focus = this.add('hero' + id, x, y, step, 96, () => this.select(id));
+      const size = focus ? 96 : 86;
       r.image('face' + id, x, y - (focus ? 8 : 3), size, size);
     }
-    r.rect(mid + 289, y - 21, 3, 36, ink, .22);
-    r.text('换一组', mid + 336, y - 3, 24, ink, centerTitle);
-    badge(r, mid + 397, y - 3, 43, 'aqua', swap);
-    glyph(r, 'arrow', mid + 397, y - 3, 35);
+    r.rect(mid + 348, y - 26, 3, 46, ink, .22);
+    r.text('换一组', mid + 403, y - 3, 28, ink, centerTitle);
+    badge(r, mid + 474, y - 3, 50, 'aqua', swap);
+    glyph(r, 'arrow', mid + 474, y - 3, 40);
   }
 
   lobby(dt: number) {
@@ -178,8 +178,8 @@ export class Interface {
     glyph(r, 'trophy', r.left + 69, top - 4, 46, { tint: 0xffdf52 });
     r.text('夺冠', r.left + 123, top - 1, 23, ivory, bold);
     r.text(g.wins, r.left + 182, top - 4, 31, gold, { ...bold, maxWidth: 47 });
-    const gap = platform.touch ? 92 : 83,
-      d = platform.touch ? 78 : 70;
+    const gap = r.touch ? 118 : 83,
+      d = r.touch ? 96 : 70;
     let right = r.actionsRight - d / 2 - 26;
     if (!platform.mini) {
       this.icon('fullscreen', 'expand', right, top, d, async () => {
@@ -209,7 +209,7 @@ export class Interface {
     const shown = Math.min(pageSize, g.CHARS.length - first);
     const gapX = Math.min(350, (span - 92) / pageSize);
     const ty = Math.min(786, r.bottom - 69);
-    const stageY = ty - 263;
+    const stageY = ty - 284;
     const scale = Math.min(gapX / 350, (stageY - 215) / 308);
     const hitHeight = stageY + 94 - 220;
     this.fade = Math.min(1, this.fade + dt / .25);
@@ -251,18 +251,18 @@ export class Interface {
       }
     }
 
-    this.rosterActions(mid, ty - 114, first);
+    this.rosterActions(mid, ty - 126, first);
 
-    const configX = mid - 250, startX = mid + 201;
-    const modeHot = this.add('config', configX, ty, 374, 92, () => this.open('settings'));
-    panel(r, configX, ty, 374, 92, modeHot ? 'active' : 'light');
+    const configX = mid - 292, startX = mid + 238;
+    const modeHot = this.add('config', configX, ty, 448, 112, () => this.open('settings'));
+    panel(r, configX, ty, 448, 112, modeHot ? 'active' : 'light');
     r.text(g.playerCount + ' 人混战  ·  ' + (g.gameMode === 'standard' ? '标准' : '快速'),
-      configX - 22, ty - 3, 30, ink, centerTitle);
-    badge(r, configX + 133, ty - 5, 53);
-    glyph(r, 'settings', configX + 133, ty - 7, 44);
-    const hot = this.add('start', startX, ty, 458, 116, () => this.start());
+      configX - 32, ty - 3, 35, ink, centerTitle);
+    badge(r, configX + 158, ty - 5, 68);
+    glyph(r, 'settings', configX + 158, ty - 7, 54);
+    const hot = this.add('start', startX, ty, 556, 116, () => this.start());
     const by = ty + (this.pressed?.id === 'start' ? 6 : hot ? -6 : 0);
-    panel(r, startX, by, 458, 116, 'cta');
+    panel(r, startX, by, 556, 116, 'cta');
     r.text('开始对战', startX - 28, by - 1, 49, ivory, { ...centerTitle, stroke: '#a62d42' });
     glyph(r, 'arrow', startX + 130, by - 5, 62);
     glyph(r, 'arrow', startX + 157, by - 5, 62, { alpha: .55 });
@@ -280,89 +280,70 @@ export class Interface {
       r.text(title, x, y - h / 2 + 46, 37, ink, centerTitle);
     }
   }
+  private joystickOptions(x: number, y: number) {
+    const { g } = this;
+    this.button('joy-follow', '跟随摇杆', x - 171, y, 318, () => {
+      g.joystickMode = 'follow';
+    }, g.joystickMode === 'follow');
+    this.button('joy-fixed', '固定摇杆', x + 171, y, 318, () => {
+      g.joystickMode = 'fixed';
+    }, g.joystickMode === 'fixed');
+  }
+  private settings(x: number, y: number) {
+    const { r, g } = this;
+    const label = (s: string, row: number) =>
+      r.text(s, x - 437, row - 2, 32, ink, { align: 'left', ...centerTitle });
+    const left = x - 71, right = x + 271;
+    label('对局人数', y - 233);
+    for (let i = 2; i <= 6; i++) {
+      this.button('count' + i, i + ' 人', x - 172 + (i - 2) * 136, y - 233, 116, () => {
+        g.playerCount = i;
+      }, g.playerCount === i);
+    }
+    label('对局模式', y - 130);
+    this.button('standard', '标准 · 5 生命', left, y - 130, 318, () => {
+      g.gameMode = 'standard';
+    }, g.gameMode === 'standard');
+    this.button('quick', '快速 · 3 生命', right, y - 130, 318, () => {
+      g.gameMode = 'quick';
+    }, g.gameMode === 'quick');
+    label('触屏布局', y - 27);
+    this.button('right', '右手投掷', left, y - 27, 318, () => {
+      g.leftHand = false;
+    }, !g.leftHand);
+    this.button('left', '左手投掷', right, y - 27, 318, () => {
+      g.leftHand = true;
+    }, g.leftHand);
+    label('移动方式', y + 76);
+    this.joystickOptions(x + 100, y + 76);
+    label('战斗反馈', y + 179);
+    this.button('vibration', g.vibration ? '震动 · 开' : '震动 · 关', left, y + 179, 318, () => {
+      g.vibration = !g.vibration;
+    }, g.vibration);
+    this.button('shake', g.reducedShake ? '精简动效' : '完整动效', right, y + 179, 318, () => {
+      g.reducedShake = !g.reducedShake;
+    }, !g.reducedShake);
+    r.text('单人对战 ' + (g.playerCount - 1) + ' 名电脑对手，先赢两回合夺冠', x, y + 247, 26, sea);
+  }
   drawSheet() {
     const { r, g, sheet } = this,
-      x = r.w / 2;
+      x = (r.left + r.right) / 2;
     if (!sheet) return;
     const close = () => this.open('');
+    const y = sheet === 'settings' ? (r.top + r.bottom) / 2 : 450;
+    const height = sheet === 'settings' ? 788 : 750;
     this.shade(
       x,
-      450,
-      885,
-      708,
+      y,
+      1032,
+      height,
       { settings: '对 局 设 置', guide: '玩 法 指 南', detail: '神 将 图 鉴' }[sheet],
     );
-    this.icon('close', 'close', x + 372, 164, 57, close);
+    // Keep the close button clear of the system capsule and the title.
+    const closeX = Math.min(x + 439, r.actionsRight - 54);
+    this.icon('close', 'close', closeX > x + 240 ? closeX : x - 439, y - height / 2 + 63, 90, close);
     if (sheet === 'settings') {
-      const label = (s: string, y: number) =>
-        r.text(s, x - 326, y, 27, ink, { align: 'left', ...centerTitle });
-      label('对局人数', 276);
-      for (let i = 2; i <= 6; i++)
-        this.button(
-          'count' + i,
-          i + ' 人',
-          x - 91 + (i - 2) * 97,
-          276,
-          88,
-          () => {
-            g.playerCount = i;
-          },
-          g.playerCount === i,
-        );
-      label('对局模式', 379);
-      this.button(
-        'standard',
-        '标准 · 5 生命',
-        x - 22,
-        379,
-        227,
-        () => {
-          g.gameMode = 'standard';
-        },
-        g.gameMode === 'standard',
-      );
-      this.button(
-        'quick',
-        '快速 · 3 生命',
-        x + 222,
-        379,
-        227,
-        () => {
-          g.gameMode = 'quick';
-        },
-        g.gameMode === 'quick',
-      );
-      label('触屏布局', 482);
-      this.button(
-        'right',
-        '右手投掷',
-        x - 22,
-        482,
-        227,
-        () => {
-          g.leftHand = false;
-        },
-        !g.leftHand,
-      );
-      this.button(
-        'left',
-        '左手投掷',
-        x + 222,
-        482,
-        227,
-        () => {
-          g.leftHand = true;
-        },
-        g.leftHand,
-      );
-      label('战斗反馈', 585);
-      this.button('vibration', g.vibration ? '震动 · 开' : '震动 · 关', x - 22, 585, 227, () => {
-        g.vibration = !g.vibration;
-      }, g.vibration);
-      this.button('shake', g.reducedShake ? '精简动效' : '完整动效', x + 222, 585, 227, () => {
-        g.reducedShake = !g.reducedShake;
-      }, !g.reducedShake);
-      r.text('单人对战 ' + (g.playerCount - 1) + ' 名电脑对手，先赢两回合夺冠', x, 658, 23, sea);
+      this.settings(x, y);
     } else if (sheet === 'detail') {
       const c = g.CHARS[g.selected];
       prepareArt(r);
@@ -401,30 +382,30 @@ export class Interface {
       r.text(c.name, cx, 613, 40, ink, centerTitle);
       r.text((g.selected + 1) + ' / ' + g.CHARS.length, cx, 655, 23, sea, bold);
       for (const dir of [-1, 1]) {
-        const px = cx + dir * 132;
-        const hot = this.add(dir < 0 ? 'prevHero' : 'nextHero', px, 613, 84, 84, () =>
+        const px = cx + dir * 145;
+        const hot = this.add(dir < 0 ? 'prevHero' : 'nextHero', px, 613, 100, 100, () =>
           this.select(g.selected + dir),
         );
-        badge(r, px, 613, 61, 'nav', hot, 0.94);
-        glyph(r, 'arrow', px, 613, 46, { flipX: dir < 0 });
+        badge(r, px, 613, 84, 'nav', hot, 0.94);
+        glyph(r, 'arrow', px, 613, 58, { flipX: dir < 0 });
       }
       const playing = this.demoStart !== null;
       this.button(
         'reel',
         playing ? '停止演示' : '招式演示',
         cx,
-        725,
-        254,
+        736,
+        298,
         () => {
           this.demoStart = playing ? null : g.globalT;
         },
         false,
-        70,
+        90,
       );
-      if (playing) r.text(motionNames[name], x, 726, 27, sea, centerTitle);
-      this.button('done', '选 定', x + 224, 725, 254, close, true, 70);
-      const line = (msg: string, y: number, col: string, size = 26) =>
-        r.text(msg, x - 28, y, size, col, { align: 'left', maxWidth: 405 });
+      if (playing) r.text(motionNames[name], x, 736, 27, sea, { ...centerTitle, maxWidth: 133 });
+      this.button('done', '选 定', x + 224, 736, 298, close, true, 90);
+      const line = (msg: string, y: number, col: string, size = 30) =>
+        r.text(msg, x - 28, y, size, col, { align: 'left', maxWidth: 475 });
       line('本命神兵   ' + c.weapon, 285, coral, 31);
       line('天赋   ' + c.passive, 352, ink);
       r.rect(x - 28, 395, 394, 3, ink, .15);
@@ -434,15 +415,15 @@ export class Interface {
     } else {
       const hints = r.touch
         ? [
-            ['移动', '摇杆移动，拖动空白处调整朝向。'],
-            ['投掷', '轻点即投，按住拖动瞄准，松手投出。'],
+            ['移动', '摇杆移动，拖动空白处转向。暂停可切换摇杆。'],
+            ['投掷', '轻点即投，按住拖动瞄准。蓄力越足，飞得越快越远。'],
             ['召回', '飞行中或停驻后点「召回」，神兵不会自动回手。'],
             ['反击', '迎面挥击可弹反，闪避能躲开追击。'],
             ['夺兵', '神兵被击落须靠近拾取，也能扣押敌兵 5 秒。'],
           ]
         : [
             ['移动', 'WASD 移动，鼠标或方向键瞄准。'],
-            ['投掷', '轻点左键或 K 即投，按住蓄力，右键取消。'],
+            ['投掷', '轻点左键或 K 即投，蓄力可加速增程，右键取消。'],
             ['召回', '飞行中或停驻后用左键、右键或 K 手动召回。'],
             ['反击', 'J 迎面挥击弹反，空格闪避，Q 使用神技。'],
             ['夺兵', '神兵被击落须靠近按 E 拾取，也能扣押敌兵 5 秒。'],
@@ -455,19 +436,21 @@ export class Interface {
       hints.push(['传送', '同色门双向相通，走入即传。出口在圈外时入口关闭。']);
       hints.push(['冷却', '每人冷却 3 秒。先离开门圈，再走入才能传送。']);
       hints.forEach(([label, msg], i) => {
-        const y = 224 + i * 36;
-        r.text(label, x - 331, y, 27, coral, centerTitle);
-        r.text(msg, x - 252, y, 25, ink, { align: 'left', maxWidth: 637 });
+        const y = 210 + i * 37;
+        r.text(label, x - 392, y, 29, coral, centerTitle);
+        r.text(msg, x - 317, y, 28, ink, { align: 'left', maxWidth: 748 });
       });
       r.text('反弹命中扣 2 点，满蓄扣 3 点  ·  先赢两回合夺冠', x, 662, 25, sea);
     }
     if (sheet !== 'detail')
-      this.button('done', sheet === 'guide' ? '明白了' : '确 定', x, 730, 320, close, true, 70);
+      this.button('done', sheet === 'guide' ? '明白了' : '确 定', x,
+        sheet === 'guide' ? 740 : y + 320, 392, close, true, 90);
   }
   pause() {
     const { r, g } = this,
-      x = r.w / 2;
-    this.shade(x, 450, 692, 622, '对 局 暂 停');
+      x = (r.left + r.right) / 2,
+      y = (r.top + r.bottom) / 2;
+    this.shade(x, y, 812, 710, '对 局 暂 停');
     r.text(
       '第 ' +
         g.round +
@@ -477,20 +460,25 @@ export class Interface {
         g.aliveCount() +
         ' 人',
       x,
-      301,
-      25,
+      y - 208,
+      29,
       ink,
     );
-    this.button('resume', '继续对局', x, 392, 464, () => g.resumeGame(), true, 82);
-    this.button('mute', g.muted ? '音效关' : '音效开', x - 158, 491, 148, () => this.mute(), !g.muted);
-    this.button('vibration', g.vibration ? '震动开' : '震动关', x, 491, 148, () => {
+    this.button('resume', '继续对局', x, y - 115, 660, () => g.resumeGame(), true, 100);
+    this.joystickOptions(x, y);
+    const tip = g.joystickMode === 'follow'
+      ? '在' + (g.leftHand ? '右' : '左') + '下方按住滑动，摇杆跟随手指移动'
+      : '摇杆位置固定，按住外圈即可移动';
+    r.text(tip, x, y + 73, 26, sea);
+    this.button('mute', g.muted ? '音效关' : '音效开', x - 228, y + 152, 204, () => this.mute(), !g.muted);
+    this.button('vibration', g.vibration ? '震动开' : '震动关', x, y + 152, 204, () => {
       g.vibration = !g.vibration;
     }, g.vibration);
-    this.button('shake', g.reducedShake ? '精简动效' : '完整动效', x + 158, 491, 148, () => {
+    this.button('shake', g.reducedShake ? '精简动效' : '完整动效', x + 228, y + 152, 204, () => {
       g.reducedShake = !g.reducedShake;
     }, !g.reducedShake);
-    this.button('restart', '重新挑战', x, 581, 464, () => this.start());
-    this.button('menu', '返回选将', x, 672, 464, () => this.menu());
+    this.button('restart', '重新挑战', x - 171, y + 262, 318, () => this.start());
+    this.button('menu', '返回选将', x + 171, y + 262, 318, () => this.menu());
   }
   get panoramicResult() {
     return this.g.state === 'matchover' && this.g.roundWinner !== null &&
@@ -562,12 +550,12 @@ export class Interface {
         dx + 25, dy - 1, 24, ink, bold);
     });
     if (final) {
-      this.button('rematch', '再来一局', x - 181, 743, 326, () => this.start(), true, 78);
-      this.button('menu', '返回选将', x + 181, 743, 326, () => this.menu(), false, 78);
+      this.button('rematch', '再来一局', x - 181, 743, 326, () => this.start(), true, 94);
+      this.button('menu', '返回选将', x + 181, 743, 326, () => this.menu(), false, 94);
     } else {
       const label = winner && g.scores[winner.id] >= 2 ? '查看战报' : '下一回合';
       this.button('next', label + '  ·  ' + Math.ceil(g.roundEndT) + ' 秒',
-        x, 664, 390, () => g.nextRound(), true, 78);
+        x, 664, 426, () => g.nextRound(), true, 94);
     }
   }
 }

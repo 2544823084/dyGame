@@ -110,6 +110,11 @@ for (const [host, name] of [
     const game = createGame(p);
     game.leftHand = true;
     assert.equal(createGame(p).leftHand, true);
+    assert.equal(game.joystickMode, 'follow');
+    game.joystickMode = 'fixed';
+    assert.equal(createGame(p).joystickMode, 'fixed');
+    game.joystickMode = 'follow';
+    assert.equal(createGame(p).joystickMode, 'follow');
     api.getStorageSync = api.setStorageSync = () => {
       throw Error('blocked');
     };

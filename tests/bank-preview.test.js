@@ -96,7 +96,8 @@ test('哪吒弧线不误标拐点，精简动效保持静止的方向指引', ()
   g.trySkill(p);
   g.primaryDown(p);
   Object.assign(p.charge, { angle: Math.PI / 2, t: .2 });
-  assert.ok(g.aimPath(p).length > 10);
+  const path = g.aimPath(p);
+  assert.ok(path.length > 3 && path.at(-1).x > 0 && !path.some(point => point.bounce));
   draw();
   assert.equal(all('arena:bank').length + all('arena:bank-arrow').length, 0);
   Object.assign(p, { x: 14 * g.map.scale, y: -8 * g.map.scale });
@@ -134,7 +135,7 @@ test('满蓄力反弹保留强力尾迹，颜色区别于直击和召回', () =>
   g.launch(p, 0, g.C.fullCharge);
   g.step(.15);
   const direct = trail(24);
-  g.step(.25);
+  g.step(.15);
   assert.equal(w.bounces, 1);
   const bank = trail(24);
   g.startReturn(w, true);

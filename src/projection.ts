@@ -27,9 +27,10 @@ function sightZoom(r: Scene) {
 
 export function controlsBelow(r: Scene) {
   if (!r.touch) return false;
-  const gutter = 245;
+  // Allow for the entire fan of touch controls, including pickup.
+  const gutter = 564;
   const room = Math.min(r.w / 2 - r.left, r.right - r.w / 2);
-  return room < SIGHT_RADIUS * sightZoom(r) + gutter;
+  return room < SIGHT_RADIUS * sightZoom(r) * .60 + gutter;
 }
 
 // Render intermediate frames along the shortest wrapped path. Ignore teleports
@@ -38,9 +39,9 @@ export function betweenTicks(g: Game, p: Point, prevX: number, prevY: number): P
   const lag = g.clock.lag;
   if (!lag || g.state !== 'playing') return p;
   const dx = wrap(prevX - p.x, g.map.width), dy = wrap(prevY - p.y, g.map.height);
-  // A parried weapon can travel 44 m/s. Keep a smaller cutoff for
-  // actors so that strong knockback still snaps to the contact frame.
-  const limit = 'speed' in p ? .75 : .65;
+  // Include one tick at maximum parry speed plus the small wall separation.
+  // Actors still snap to the contact frame on strong knockback.
+  const limit = 'speed' in p ? g.C.parrySpeedCap / 60 + .02 : .65;
   return dx * dx + dy * dy < limit ** 2 ? { x: p.x + dx * lag, y: p.y + dy * lag } : p;
 }
 

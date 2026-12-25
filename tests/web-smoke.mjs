@@ -141,6 +141,9 @@ async function run(touch) {
     }
     await click('config');
     assert.equal((await snapshot()).sheet, 'settings');
+    assert.equal((await snapshot()).joystickMode, 'follow');
+    await click('joy-fixed');
+    assert.equal((await snapshot()).joystickMode, 'fixed');
     await click('vibration');
     assert.equal((await snapshot()).vibration, false);
     await click('shake');
@@ -162,6 +165,9 @@ async function run(touch) {
     assert.equal(initial.players[0].char, touch ? 1 : 2);
     await click('pause');
     assert.equal((await snapshot()).state, 'paused');
+    assert.equal((await snapshot()).joystickMode, 'fixed');
+    await click('joy-follow');
+    assert.equal((await snapshot()).joystickMode, 'follow');
     await click('vibration');
     await click('shake');
     const feedback = await snapshot();

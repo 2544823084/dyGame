@@ -320,14 +320,18 @@ test('摇杆越过死区后连续加速，斜推后同帧闪避不会沿用旧�
   const { g, p, pointer, L } = setup(t, phone);
   pointer('down', 0, L.joy);
   const speed = () => Math.hypot(p.moveX, p.moveY);
-  for (const d of [0, 10, 15]) {
+  for (const d of [0, 3, 5]) {
     pointer('move', 0, L.joy, d, 0);
     close(speed(), 0);
   }
-  pointer('move', 0, L.joy, 15.1, 0);
+  pointer('move', 0, L.joy, 5.1, 0);
   assert.ok(speed() > 0 && speed() < .005);
+  pointer('move', 0, L.joy, 15, 0);
+  assert.ok(speed() > .3 && speed() < .4);
   pointer('move', 0, L.joy, 30, 0);
-  assert.ok(speed() > .15 && speed() < .4);
+  assert.ok(speed() > .65 && speed() < .75);
+  pointer('move', 0, L.joy, 52, 0);
+  close(speed(), 1);
   pointer('move', 0, L.joy, -80, 60);
   close(speed(), 1);
   close(.8 * p.moveY / p.moveX, -60 / 80);
@@ -335,6 +339,94 @@ test('摇杆越过死区后连续加速，斜推后同帧闪避不会沿用旧�
   close(p.action.angle, Math.atan2(60 / .8, -80));
   pointer('up', 0, L.joy);
   close(speed(), 0);
+});
+
+test('跟随摇杆在移动侧空白区落点起步，长滑后短距离反向，抬指归位', (t) => {
+  const { g, p, pointer, ui, images } = setup(t, phone);
+  assert.equal(g.joystickMode, 'follow');
+  for (const left of [false, true]) {
+    g.leftHand = left;
+    const home = controls(phone, g).joy;
+    const start = { x: left ? phone.right - 380 : phone.left + 380, y: phone.bottom - 224 };
+    const dir = left ? -1 : 1;
+    pointer('down', 0, start);
+    assert.equal(g.joy.id, 0);
+    assert.equal(g.lookPointer, null);
+    close(p.moveX, 0);
+    close(controls(phone, g).joy.x, start.x);
+    pointer('move', 0, start, 200 * dir);
+    close(p.moveX, dir);
+    const moved = controls(phone, g).joy;
+    assert.ok((moved.x - start.x) * dir > 130);
+    images.length = 0;
+    hud(ui);
+    const [, x, y] = images.find(([id]) => id === 'hud:stick-base');
+    close(x, moved.x);
+    close(y, moved.y);
+    pointer('move', 0, start, 90 * dir);
+    close(p.moveX, -dir);
+    pointer('up', 0, start);
+    close(p.moveX, 0);
+    assert.deepEqual(controls(phone, g).joy, home);
+  }
+});
+
+test('跟随摇杆贴边起手不漂移，法宝和放下优先响应，切后台清除触点', t => {
+  const { g, p, L, events, pointer } = setup(t, tablet);
+  p.artifact = '照妖镜';
+  pointer('down', 1, L.artifact, 0, 40);
+  assert.equal(g.joy.id, null);
+  assert.ok(!p.artifact);
+  p.detain = 1;
+  pointer('down', 2, L.drop, 0, 40);
+  assert.equal(g.dropPointer.id, 2);
+  pointer('up', 2, L.drop, 0, 40);
+  const edge = { x: tablet.left + 3, y: tablet.bottom - 4 };
+  pointer('down', 3, edge);
+  close(Math.hypot(p.moveX, p.moveY), 0);
+  pointer('move', 3, edge, 0, -90);
+  close(p.moveY, -1);
+  const { joy } = controls(tablet, g);
+  assert.ok(joy.x - joy.r >= tablet.left && joy.y + joy.r <= tablet.bottom);
+  events.hide();
+  assert.equal(g.joy.id, null);
+  assert.equal(g.joy.origin, null);
+  assert.deepEqual(controls(tablet, g).joy, L.joy);
+});
+
+test('固定摇杆按外圈直接跑动，越界拖动不改变中心，空白区保留转向', t => {
+  const { g, p, L, pointer } = setup(t, phone);
+  g.joystickMode = 'fixed';
+  pointer('down', 1, L.joy, 200);
+  assert.equal(g.lookPointer.id, 1);
+  pointer('up', 1, L.joy, 200);
+  pointer('down', 2, L.joy, -92);
+  close(p.moveX, -1);
+  pointer('move', 2, L.joy, 300);
+  close(p.moveX, 1);
+  assert.deepEqual(controls(phone, g).joy, L.joy);
+  pointer('cancel', 2, L.joy);
+  close(p.moveX, 0);
+});
+
+test('左右手的触屏按键连同外延热区都有间隔，窄屏和手机都能就近投掷', () => {
+  const g = createGame();
+  for (const screen of [phone, tablet, { ...phone, w: 1600, right: 1505 }]) {
+    for (const left of [false, true]) {
+      g.leftHand = left;
+      const L = controls(screen, g);
+      assert.ok(L.main.r >= 96 && L.joy.r >= 120);
+      // Pickup and cancel never appear together.
+      const { cancel, ...other } = L;
+      assert.deepEqual(L.pick, cancel);
+      const buttons = Object.values(other);
+      for (const [i, a] of buttons.entries()) {
+        assert.ok(a.r >= 60);
+        for (const b of buttons.slice(i + 1))
+          assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > a.r + b.r + 16);
+      }
+    }
+  }
 });
 
 test('即点即投和蓄力后松手都采用抬指位置，即使没有收到拖动帧', (t) => {
@@ -508,7 +600,8 @@ test('移动中瞄准远处的落雷，椭圆预览与实际施法的中心、�
   const point = { x: X(p.x + 16), y: Y(p.y - 12) };
   pointer('down', 1, L.skill);
   pointer('move', 1, point);
-  pointer('down', 2, L.joy, 75, 0);
+  pointer('down', 2, L.joy);
+  pointer('move', 2, L.joy, 75, 0);
   g.step(0.4);
   hud(ui);
   const [, x, y, width, height] = images.find(([id]) => id === 'arena:target');
@@ -525,6 +618,7 @@ test('移动中瞄准远处的落雷，椭圆预览与实际施法的中心、�
 
 test('按住落雷指示点走过接缝时，近距离点击保持在手指下方', (t) => {
   const { g, p, ui, images, pointer, L } = setup(t, tablet);
+  g.joystickMode = 'fixed';
   Object.assign(p, { x: g.map.width / 2 - .1, y: -g.map.height / 2 + .1 });
   const finger = { x: tablet.w / 2 - 80, y: tablet.h / 2 + 52 };
   pointer('down', 1, L.skill);

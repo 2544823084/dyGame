@@ -122,8 +122,8 @@ test('零帧短按即投，落地手动召回后能立刻再蓄，满蓄和衰�
   g.primaryDown(p);
   g.primaryUp(p);
   assert.equal(w.state, 'out');
-  assert.equal(w.maxDistance, 12);
-  assert.equal(w.speed, 20);
+  assert.equal(w.maxDistance, 14);
+  assert.equal(w.speed, 28);
   g.step(2);
   assert.equal(w.state, 'parked');
   g.primaryDown(p);
@@ -135,13 +135,59 @@ test('零帧短按即投，落地手动召回后能立刻再蓄，满蓄和衰�
   g.update(dt);
   assert.ok(g.chargeInfo(p.charge.t).full);
   g.step(64 * dt);
-  assert.deepEqual(g.chargeInfo(p.charge.t), { full: true, speed: 34, range: 28 });
+  assert.deepEqual(g.chargeInfo(p.charge.t), { full: true, speed: 46, range: 32 });
   g.step(36 * dt);
-  close(g.chargeInfo(p.charge.t).range, 18);
+  close(g.chargeInfo(p.charge.t).range, 20);
+  close(g.chargeInfo(p.charge.t).speed, 32);
   assert.deepEqual(
     sounds.filter((s) => s === 'charge'),
     ['charge'],
   );
+});
+
+test('持械、蓄力、空手移速在同一片平地实测，松手当帧停下', () => {
+  const g = practice();
+  const p = g.players[0];
+  Object.assign(p, { x: 0, y: 0 });
+  g.keys.d = true;
+  g.step(.5);
+  close(p.x, 11.2 * .5);
+  g.primaryDown(p);
+  const start = p.x;
+  g.step(.5);
+  close(p.x - start, 11.2 * .85 * .5);
+  g.primaryUp(p);
+  const release = p.x;
+  g.step(.5);
+  close(p.x - release, 12.5 * .5);
+  g.keys.d = false;
+  const stop = p.x;
+  g.update(dt);
+  close(p.x, stop);
+});
+
+test('从轻投到满蓄连续提升初速与射程，飞行距离、预览和停驻点一致', () => {
+  for (const frames of [0, 12, 23, 35, 47]) {
+    const g = practice();
+    const p = g.players[0], w = g.ownW(p);
+    Object.assign(p, { x: 0, y: 0, angle: 0 });
+    g.primaryDown(p);
+    g.step(frames * dt);
+    const end = g.aimPath(p).at(-1);
+    g.primaryUp(p);
+    const fraction = Math.min(1, frames * dt / .78);
+    const speed = 28 + 18 * fraction, range = 14 + 18 * fraction;
+    close(w.speed, speed);
+    close(end.x, range);
+    g.step(.25);
+    close(w.x, speed * .25);
+    g.step(1);
+    assert.equal(w.state, 'parked');
+    close(w.x, range);
+    g.primaryDown(p);
+    g.step(.1);
+    close(w.x, range - 42 * .1);
+  }
 });
 
 test('瞄准预览与实际射程一致，含金面反弹、哪吒弧线与衰减', () => {
@@ -205,7 +251,7 @@ test('去程直击与手动召回分别结算，回程淘汰写入战报', () =>
   assert.equal(q.hp, 1);
   g.primaryDown(p);
   assert.equal(g.ownW(p).state, 'return');
-  g.step(0.45);
+  g.step(.65);
   assert.equal(g.roundWinner, 0);
   assert.equal(g.state, 'roundover');
   assert.equal(g.deathReason(q), '被孙悟空的金箍棒回程命中');
@@ -220,6 +266,7 @@ test('完美弹反改变伤害归属，弹反期间原主不能提前召回', ()
   const [p, q] = g.players;
   q.y = 8;
   g.launch(q, Math.PI / 2, 1.5);
+  const incoming = g.ownW(q).speed;
   g.tryMelee(p);
   for (let i = 0; i < 6 && !p.stats.parries; i++) g.update(dt);
   assert.equal(p.events.deflect, g.roundT);
@@ -227,11 +274,34 @@ test('完美弹反改变伤害归属，弹反期间原主不能提前召回', ()
   const w = g.ownW(q);
   assert.equal(w.rally, 1);
   assert.equal(g.attacker(w), 0);
-  assert.ok(w.dy < 0 && w.speed > 34 && w.speed <= 44);
+  assert.ok(w.dy < 0 && w.speed > incoming);
+  close(w.speed, Math.min(incoming * 1.24, 60));
   assert.equal(g.hitPause, 0.075);
   assert.equal(p.stats.parries, 1);
   g.primaryDown(q);
   assert.equal(w.state, 'out');
+});
+
+test('二郎神的满蓄高速神兵被完美弹反后限速，单帧内擦过目标仍命中', () => {
+  const g = practice();
+  const [p, q] = g.players;
+  Object.assign(q, { char: 2, y: 5 });
+  g.launch(q, Math.PI / 2, g.C.fullCharge);
+  const w = g.ownW(q);
+  close(w.speed, 46 * 1.15);
+  g.tryMelee(p);
+  for (let i = 0; i < 6 && !w.rally; i++) g.update(dt);
+  close(w.speed, 60);
+  // The two endpoints both miss at 1 m per tick. Only the swept segment hits.
+  const target = { x: w.x + .55, y: w.y - 3.5 };
+  Object.assign(q, target);
+  g.step(3 * dt);
+  assert.ok(g.dist(w, target) > .65);
+  assert.equal(q.hp, q.maxHp);
+  g.update(dt);
+  assert.ok(g.dist(w, target) > .65);
+  assert.equal(q.hp, q.maxHp - 2);
+  assert.equal(w.state, 'parked');
 });
 
 test('神兵互撞、拾回、扣押及五秒释放，在六人局按角色显示兵器', () => {
@@ -377,7 +447,7 @@ test('苏妲己跃进留影，狐影挡住去程神兵，照妖镜可破影，�
   close(y - fan.y, g.C.returnSpeed * 1.2 * dt);
 });
 
-test('敖丙近战不消耗冰封，龙牙戟满蓄力飞行 31.5 米，只定身第一个命中者', () => {
+test('敖丙近战不消耗冰封，龙牙戟满蓄力飞行 36 米，只定身第一个命中者', () => {
   const g = practice(3, 6);
   const [p, q, next] = g.players;
   Object.assign(q, { x: 0, y: 6 });
@@ -388,7 +458,7 @@ test('敖丙近战不消耗冰封，龙牙戟满蓄力飞行 31.5 米，只定�
   assert.ok(p.empowered);
   g.launch(p, -Math.PI / 2, 1.5);
   const w = g.ownW(p);
-  close(w.maxDistance, 31.5);
+  close(w.maxDistance, 36);
   assert.ok(w.frost && !p.empowered);
   g.step(0.42);
   assert.ok(q.stun > 0 && q.stunImmune > 0);
@@ -650,7 +720,7 @@ test('视野外的弧线、反弹和弹反使用真实方向，反击按新出�
   Object.assign(p, { x: 0, y: 10 });
   g.launch(p, -Math.PI / 2, 1.5);
   g.tryMelee(rival);
-  g.step(3 * dt);
+  for (let i = 0; i < 6 && !w.rally; i++) g.update(dt);
   assert.equal(g.attacker(w), rival.id);
   const [counter] = g.throwAlerts(far);
   assert.equal(counter.owner, rival.id);
@@ -724,7 +794,7 @@ test('盲投命中、护盾与弹反照常结算，只有弹反出手点可告�
       g.trySkill(q);
     }
     g.launch(p, -Math.PI / 2, 1.5);
-    g.step(.5);
+    g.step((g.dist(p, q) - 3) / g.ownW(p).speed);
     if (defense === 'parry') g.tryMelee(q);
     g.step(0.12);
     assert.equal(q.hp, q.maxHp - (defense === 'none' ? 3 : 0));
@@ -770,7 +840,7 @@ test('视野外的神兵碰撞和扣押保留自身状态，不播报对方动�
   const [p, q] = g.players;
   const w = g.ownW(p);
   g.launch(p, -Math.PI / 2, 1.5);
-  g.step(.5);
+  g.step((g.dist(p, q) - 3) / w.speed);
   g.launch(q, Math.PI / 2, 1.5);
   g.step(0.1);
   assert.equal(w.state, 'knocked');
@@ -835,7 +905,7 @@ test('仅内部水道结冰，桥及岸线、外圈和重复地图边界属于�
   }
 });
 
-test('人和 AI 在冰上均缓慢起步、渐进反向，松手后滑行约 2.52 米再停稳', () => {
+test('人和 AI 在冰上均缓慢起步、渐进反向，松手后滑行约 3.28 米再停稳', () => {
   const g = practice();
   const [p, q] = g.players;
   const x = (g.map.bank + g.map.wing) / 2;
@@ -848,22 +918,23 @@ test('人和 AI 在冰上均缓慢起步、渐进反向，松手后滑行约 2.5
     close(q.y, p.y);
   };
   g.keys.s = true;
-  run(10, 3.87);
-  run(10, 7.74);
+  const top = g.C.moveSpeed * g.C.iceSpeed;
+  run(10, top / 2);
+  run(10, top);
   g.keys.s = false;
   g.keys.w = true;
   q.moveY = -1;
-  run(10, 3.87);
+  run(10, top / 2);
   run(10, 0);
-  run(20, -7.74);
+  run(20, -top);
   g.keys.w = false;
   q.moveY = 0;
   const y = p.y;
-  run(20, -3.87);
+  run(20, -top / 2);
   run(21, 0);
-  close(y - p.y, 2.5155);
+  close(y - p.y, 3.276);
   run(60, 0);
-  close(y - p.y, 2.5155);
+  close(y - p.y, 3.276);
 });
 
 test('滑上两岸、桥面和外圈陆地后，立即恢复随按随停', () => {
@@ -895,7 +966,8 @@ test('冰上转角和加速结束不会叠速，定身、闪避与击退不累�
   Object.assign(p, { x: (g.map.bank + g.map.wing) / 2, y: 8, buff: 0.5 });
   g.keys.s = true;
   g.step(0.4);
-  close(p.vy, 11.61);
+  const top = g.C.moveSpeed * g.C.iceSpeed;
+  close(p.vy, 1.5 * top);
   g.keys.s = false;
   g.keys.d = true;
   g.update(dt);
@@ -903,7 +975,7 @@ test('冰上转角和加速结束不会叠速，定身、闪避与击退不累�
   g.keys.w = true;
   for (let i = 0; i < 30; i++) {
     g.update(dt);
-    assert.ok(Math.hypot(p.vx, p.vy) <= (p.buff > 0 ? 11.61 : 7.74) + 1e-6);
+    assert.ok(Math.hypot(p.vx, p.vy) <= (p.buff > 0 ? 1.5 * top : top) + 1e-6);
   }
   p.stun = 0.2;
   g.keys.d = g.keys.w = false;
@@ -930,7 +1002,7 @@ test('三路桥面均能通行，青阵加速离开后失效', () => {
       p.y = g.map.bridges[lane + 1];
       g.keys[side > 0 ? 'd' : 'a'] = true;
       g.update(dt);
-      close(p.vx * side, lane ? 12.9 : 8.6);
+      close(p.vx * side, g.C.moveSpeed * (lane ? 1.5 : 1));
       g.step(1.5);
       assert.ok(p.x * side > g.map.wing);
       close(p.vx * side, g.C.moveSpeed);

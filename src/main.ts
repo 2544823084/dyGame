@@ -60,6 +60,7 @@ function boot() {
       playerCount: g.playerCount,
       gameMode: g.gameMode,
       leftHand: g.leftHand,
+      joystickMode: g.joystickMode,
       muted: g.muted,
       vibration: g.vibration,
       reducedShake: g.reducedShake,

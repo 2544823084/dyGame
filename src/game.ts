@@ -18,6 +18,7 @@ import type {
   GameOptions,
   GameState,
   Joystick,
+  JoystickMode,
   LookPointer,
   MatchStats,
   MeleeAction,
@@ -52,9 +53,14 @@ const C = {
   fullCharge: 0.78,
   fullEnd: 1.85,
   decayEnd: 2.45,
-  returnSpeed: 34,
-  moveSpeed: 8.6,
-  unarmedSpeed: 9.6,
+  throwSpeed: 28,
+  throwRange: 14,
+  fullThrowSpeed: 46,
+  fullThrowRange: 32,
+  parrySpeedCap: 60,
+  returnSpeed: 42,
+  moveSpeed: 11.2,
+  unarmedSpeed: 12.5,
   weaponR: 0.2,
   reflectionSpeed: .9,
   maxBounces: 3,
@@ -222,6 +228,7 @@ export function createGame({ sound: play, haptic, load, save, random = Math.rand
     gameMode: GameMode = read('mode') === 'quick' ? 'quick' : 'standard',
     muted = read('mute') === '1',
     leftHand = read('left') === '1',
+    joystickMode: JoystickMode = read('joystick') === 'fixed' ? 'fixed' : 'follow',
     reducedShake = read('shake') === '1',
     wins = intOption(read('wins'), 0, Number.MAX_SAFE_INTEGER, 0);
   let players: Player[] = [],
@@ -250,7 +257,7 @@ export function createGame({ sound: play, haptic, load, save, random = Math.rand
     tutorialStep = 0;
   const keys: Record<string, boolean> = {},
     pointer = { x: 0, y: 0 };
-  let joy: Joystick = { id: null, dx: 0, dy: 0 },
+  let joy: Joystick = { id: null, origin: null, dx: 0, dy: 0 },
     chargePointer: ChargePointer | null = null,
     lookPointer: LookPointer | null = null,
     skillPointer: SkillPointer | null = null,
@@ -895,11 +902,15 @@ export function createGame({ sound: play, haptic, load, save, random = Math.rand
   function chargeInfo(t: number): ChargeInfo {
     if (t < C.fullCharge) {
       const q = clamp((t - C.minCharge) / (C.fullCharge - C.minCharge), 0, 1);
-      return { speed: lerp(20, 34, q), range: lerp(12, 28, q), full: false };
+      return {
+        speed: lerp(C.throwSpeed, C.fullThrowSpeed, q),
+        range: lerp(C.throwRange, C.fullThrowRange, q),
+        full: false,
+      };
     }
-    if (t <= C.fullEnd) return { speed: 34, range: 28, full: true };
+    if (t <= C.fullEnd) return { speed: C.fullThrowSpeed, range: C.fullThrowRange, full: true };
     const q = clamp((t - C.fullEnd) / (C.decayEnd - C.fullEnd), 0, 1);
-    return { speed: lerp(34, 24, q), range: lerp(28, 18, q), full: false };
+    return { speed: lerp(C.fullThrowSpeed, 32, q), range: lerp(C.fullThrowRange, 20, q), full: false };
   }
   function canAct(p: Player) {
     return p.alive && !p.action && !p.charge && state === 'playing';
@@ -2101,7 +2112,7 @@ export function createGame({ sound: play, haptic, load, save, random = Math.rand
     w.dy = Math.sin(angle);
     w.distance = 0;
     w.age = 0;
-    w.speed = Math.min(44, Math.max(20, w.speed) * (perfect ? 1.24 : 1.05));
+    w.speed = Math.min(C.parrySpeedCap, Math.max(C.throwSpeed, w.speed) * (perfect ? 1.24 : 1.05));
     w.maxDistance = 18;
     w.bounces = 0;
     w.lastBounce = null;
@@ -2519,10 +2530,14 @@ export function createGame({ sound: play, haptic, load, save, random = Math.rand
     if (state === 'paused') state = previousState;
   }
   /* ========== 输入绑定 ========== */
+  function releaseJoystick() {
+    joy.id = null;
+    joy.origin = null;
+    joy.dx = joy.dy = 0;
+  }
   function clearInputs() {
     for (const k in keys) keys[k] = false;
-    joy.id = null;
-    joy.dx = joy.dy = 0;
+    releaseJoystick();
     chargePointer = null;
     lookPointer = null;
     skillPointer = null;
@@ -2585,6 +2600,7 @@ export function createGame({ sound: play, haptic, load, save, random = Math.rand
     resumeGame,
     clearInputs,
     humanMovement,
+    releaseJoystick,
     matchTitle,
     deathReason,
     update,
@@ -2770,6 +2786,14 @@ export function createGame({ sound: play, haptic, load, save, random = Math.rand
     set leftHand(value: boolean) {
       leftHand = !!value;
       persist('left', +leftHand);
+    },
+    get joystickMode(): JoystickMode {
+      return joystickMode;
+    },
+    set joystickMode(value: JoystickMode) {
+      joystickMode = value === 'fixed' ? 'fixed' : 'follow';
+      releaseJoystick();
+      persist('joystick', joystickMode);
     },
     get muted(): boolean {
       return muted;
